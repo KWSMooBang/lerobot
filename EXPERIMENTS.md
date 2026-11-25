@@ -103,3 +103,9 @@ codex 리뷰 반영 (5571c4cf, 결론 동일): 따라간 비율은 같은 init c
 출력 /outputs/VLA-shortcut-exps/rich_acts/ (manifest.csv, pca_bases.npz, weights.npz, README.md), 87 GB, 코드 exp/sc-rich-acts 240cc173.
 검증: basket far (원래 4090) 300 ep 모든 키 bit 일치, A100 실행 1,260 ep 기존 키 r ≥ 0.99982 (재생 기계가 달라 action 차이 중앙값 0.007, 드문 gripper ±1 flip 은 이전 추출과 같음). PCA held-out 설명 비율 vlm_tok .908–.999, exp_tok .921–1.000; 층 17 template token 의 massive activation (dim 1577·1959, 최대 2.9e5) 때문에 일부 배열 fp32.
 **판단**: keep — T029 분석 데이터. 사용 ≈1.8 GPU-h (smoke 0.2, pilot 0.15, 본 1.44). LIBERO-90 other 550 ep 는 미실시 (≈0.6 GPU-h, ≈35 GB, 필요 시 사람 승인).
+
+## T031 동작 담당 SAE (VGI-102 RTX 4090 GPU 0, 2026-11-26)
+수집: HuggingFaceVLA/libero rev 86958911, 2 step 마다 137,154 시점 / 1,693 ep, pi05lib full forward, 동작 담당 층 0–17 × denoise 단계 {0,4,9} action 토큰 평균 (+ 단계 9, 층 2/5/8/11/14/17 토큰 8개/시점). SAE: TopK+AuxK (T015 방식), ER 2 (2048 feature), k 64 (1단계 sweep 로 결정), 54 + 6 개. queue 밖 실행이라 results.tsv 행 없음.
+수치 원문: /outputs/VLA-shortcut-exps/sae_ae/numbers.json · README.md. 데이터·SAE: /data0/woosung/datasets/VLA-shortcut-exps/ (acts 27.5 GB 등 35.6 GB), 코드 exp/sc-sae-ae 483b6d30.
+품질 (held-out ep, 단계 9 VE): L0–5 0.998–1.000, L8 0.989, L11 0.966, L14 0.901, L17 0.903; T028 rollouts 0.86–1.00; 토큰별 0.91–1.00. never-fire ≤ 8% (예외 L0 s0 90%, L0 s4 49%, L2 s0 37%, L2 토큰별 68%). 층 1–4 massive 채널이 정규화 에너지 0.28–0.80 (사전 기준 미통과, 해석 주의).
+**판단**: keep — 대체 trial 은 모든 층에서 첫 호출부터 실제 task 쪽 (87–90%); 바구니 20·25 cm feature 는 거리 비례 (66–100%), 반대편은 다른 feature 묶음; 단계 feature 는 가운데 층. 사용 5.11 GPU-h (상한 6: 1단계 0.07, smoke 0.05, 수집 6층+토큰 2.29, 수집 12층 2.28, 학습 0.41).
