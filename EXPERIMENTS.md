@@ -145,3 +145,7 @@ pi05lib × LIBERO-PRO 4 suite × 변형 (none / object / position / semantic / t
 - task 변형에서 원래 학습 task 를 한 비율 (shortcut): Spatial .53 · Object .41 · Goal .40 · Long .79; 새 목표 달성 .44 · .13 · .13 · .21.
 - 궤적: task 변형은 이미지가 같은 호출 0 부터 동작 담당 상태가 갈라짐 (기준선의 1.45× Spatial, 2.0× Goal; Long 은 0.5×, shortcut .79 와 일치); semantic (바꿔 쓴 문장) 은 none 과 구별 안 됨 (0.12–0.33×). 모든 변형이 같은 manifold 안의 다른 위치 (주각 6–30°, 정렬 ≥ .84). 동작 담당에 약한 회전 (jPCA R² .07–.34), Gemma 는 동역학 없음. 이산 attractor 증거는 Spatial task 예측 action 에서만 (dip p<.001).
 **판단**: keep — 지시는 첫 호출에서 동작 담당 상태를 움직이지만, 행동은 "원래 학습 행동 / 다른 학습 행동" 으로 갈리고 내부 상태는 같은 manifold 안에서 연속적으로 이동 (불연속 점프 없음). position · task 에 무너지고 semantic · object 에는 강함. 사용 ≈10.9 GPU-h (본 10.3 + smoke · 확인 0.6, 상한 16). 한계: PRO init 이 none 과 다른 변형 있음 (semantic · task 만 같음), init 10 개.
+
+## T036 LIBERO-PRO attention overlay 영상 (CPU, 2026-11-27)
+T023 이 평가 중 기록한 `attn_img` · `attn_mass` 를 평가 영상 frame 에 겹침 (cand31 형식: agentview / wrist × 원본 · L0–5 · L6–11 · L12–17, 카메라 attention 비율 표기, 호출당 1 frame). 영상 있는 1,739 ep 전부 (영상 없는 1,651 ep 은 모두 성공, index.csv 에 표시) + 항목별 정지 그림 339 장, 1.1 GB. 확인: 방향 그대로 (같은 upright 를 거침; PRO goal-none 과 cand31 의 평균 patch 지도 상관 .89–.96, 180° 회전 시 −.17–.20), patch 순서 · 비율 정의 cand31 과 같음 (차이 ≤3.3e-5), frame 시점 1,739/1,739 일치. 출력 analysis/pro_traj/attention_overlay/, 코드 exp/sc-pro-overlay f58a452b. GPU 0 h.
+**판단**: keep — 보기용 자료.
