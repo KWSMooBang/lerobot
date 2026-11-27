@@ -138,3 +138,10 @@ T028 재생 입력으로 prefix 만 다시 계산해 attention 가중치 (softma
 - BOS 가 attention sink: 층 13–16 에서 유효 query 의 0.48–0.69 (층 15 최대).
 - 층 profile 이 set · Goal pool (학습 / 조합 성공 / 학습 task 로 빠짐) 사이에 거의 같음 → 지시를 무시한 trial 도 지시문을 보는 attention 양은 같음. 에피소드 안 변화 작음 (Object·Spatial·바구니는 잡은 뒤 층 4·16 에서 조금 증가, Goal 평탄).
 **판단**: keep — 분석용 데이터. 사용 ≈1.1 GPU-h (상한 2), 94 GB (상한 150). next: attention × value 크기 (sink 보정), ② 로 단어 → 물체 patch 대응, 성공 / 대체 trial 의 patch 수준 차이.
+
+## T023 LIBERO-PRO 전체 + activation 궤적 (VGI-102 RTX 4090 GPU 1, 2026-11-23 – 11-27)
+pi05lib × LIBERO-PRO 4 suite × 변형 (none / object / position / semantic / task / environment), 3,390 ep, 호출마다 activation · attention 기록 (기록 on/off action bit 일치 24/24 + 4/4, 이전 재생 추출과 r ≥ 0.9999). render fix 사본 (fixed_mirror.sh) 에서 실행. run: runs/bench-pi05lib-pro_all (activation 12 GB, 영상 1,739). 분석: analysis/pro_traj/ (README · numbers.json). 코드 exp/sc-pro-traj b7688a28.
+- 성공률 (n=100/칸, Object position n=1,090): Spatial none .97 · object .98 · position .42 · semantic .97 · task .44 · env .38 / Object 1.0 · .95 · .31 · 1.0 · .13 · .90 / Goal .97 · .82 · .25 · .97 · .13 · .42 / Long .97 · .72 · .09 · .95 · .21 · .75. Object position 단계별 x .88/.35/.16/.10/.00, y .99/.63/.13/.00/.00, swap .17.
+- task 변형에서 원래 학습 task 를 한 비율 (shortcut): Spatial .53 · Object .41 · Goal .40 · Long .79; 새 목표 달성 .44 · .13 · .13 · .21.
+- 궤적: task 변형은 이미지가 같은 호출 0 부터 동작 담당 상태가 갈라짐 (기준선의 1.45× Spatial, 2.0× Goal; Long 은 0.5×, shortcut .79 와 일치); semantic (바꿔 쓴 문장) 은 none 과 구별 안 됨 (0.12–0.33×). 모든 변형이 같은 manifold 안의 다른 위치 (주각 6–30°, 정렬 ≥ .84). 동작 담당에 약한 회전 (jPCA R² .07–.34), Gemma 는 동역학 없음. 이산 attractor 증거는 Spatial task 예측 action 에서만 (dip p<.001).
+**판단**: keep — 지시는 첫 호출에서 동작 담당 상태를 움직이지만, 행동은 "원래 학습 행동 / 다른 학습 행동" 으로 갈리고 내부 상태는 같은 manifold 안에서 연속적으로 이동 (불연속 점프 없음). position · task 에 무너지고 semantic · object 에는 강함. 사용 ≈10.9 GPU-h (본 10.3 + smoke · 확인 0.6, 상한 16). 한계: PRO init 이 none 과 다른 변형 있음 (semantic · task 만 같음), init 10 개.
