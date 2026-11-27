@@ -79,7 +79,7 @@ results.tsv 원문: `bench-pi05lib-goal15_trainfmt	done	cdd3aec6d7a6	sc-bench-g1
 
 ## T022 basket far — LIBERO-Object 바구니를 카메라 쪽 20·25 cm 로 (VGI-102 RTX 4090 GPU 0, 2026-11-23)
 pi05lib, Object 학습 task 10 × init 0–9, 학습 문장, seed 7, 280 step, exec single. 바구니: ctl (0, 0.26) / far20 (0.20, 0.21) 20.6 cm / far25 (0.25, 0.20) 25.7 cm (같은 방향 선; +x 만 당기면 화면 왼쪽에 잘려서 화면 오른쪽 = world −y 로 함께 이동).
-run: VGI-102 `$W/out/runs/bench-pi05lib-basket_far` (+ smoke-pi05lib-basket_far), queue 밖이라 results.tsv 행 없음 → 수치는 /outputs/VLA-shortcut-exps/kubectl/basket/far/1_results/outcomes.csv·5_analysis/numbers.json 원문. 정리본 /outputs/VLA-shortcut-exps/kubectl/basket/far/README.md. 스크립트 exp/sc-basket-far 2c8e2e5a.
+run: VGI-102 `$W/out/runs/bench-pi05lib-basket_far` (+ smoke-pi05lib-basket_far), queue 밖이라 results.tsv 행 없음 → 수치는 /outputs/VLA-shortcut-exps/experiments/basket/far/1_results/outcomes.csv·5_analysis/numbers.json 원문. 정리본 /outputs/VLA-shortcut-exps/experiments/basket/far/README.md. 스크립트 exp/sc-basket-far 2c8e2e5a.
 4090 확인: smoke ctl 4 ep 성공 4/4 = ferrari 4/4, 끝 step ±2, 첫 action 1e-3 차이. 기계 차이 (ctl 4090 vs A100 같은 init) 표현 거리 = 기준선의 0.26–0.35 배 (far 효과 1.4–2.3 배보다 훨씬 작음).
 
 | 조건 | 기계 | 성공 /100 | 놓은 위치 따라간 비율 (둘 다 성공) | x 성분 | y 성분 | 새 바구니 attention ÷ ctl 원래 자리 (L12–17 운반) | expert 자기 task ctl 무리 비율 | expert 거리 ÷ 기준선 (운반) |
@@ -107,7 +107,7 @@ codex 리뷰 반영 (5571c4cf, 결론 동일): 따라간 비율은 같은 init c
 
 ## T031 동작 담당 SAE (VGI-102 RTX 4090 GPU 0, 2026-11-26)
 수집: HuggingFaceVLA/libero rev 86958911, 2 step 마다 137,154 시점 / 1,693 ep, pi05lib full forward, 동작 담당 층 0–17 × denoise 단계 {0,4,9} action 토큰 평균 (+ 단계 9, 층 2/5/8/11/14/17 토큰 8개/시점). SAE: TopK+AuxK (T015 방식), ER 2 (2048 feature), k 64 (1단계 sweep 로 결정), 54 + 6 개. queue 밖 실행이라 results.tsv 행 없음.
-수치 원문: /outputs/VLA-shortcut-exps/sae_ae/numbers.json · README.md. 데이터·SAE: /data0/woosung/datasets/VLA-shortcut-exps/ (acts 27.5 GB 등 35.6 GB), 코드 exp/sc-sae-ae 483b6d30.
+수치 원문: /outputs/VLA-shortcut-exps/sae/action_expert/numbers.json · README.md. 데이터·SAE: /data0/woosung/datasets/VLA-shortcut-exps/ (acts 27.5 GB 등 35.6 GB), 코드 exp/sc-sae-ae 483b6d30.
 품질 (held-out ep, 단계 9 VE): L0–5 0.998–1.000, L8 0.989, L11 0.966, L14 0.901, L17 0.903; T028 rollouts 0.86–1.00; 토큰별 0.91–1.00. never-fire ≤ 8% (예외 L0 s0 90%, L0 s4 49%, L2 s0 37%, L2 토큰별 68%). 층 1–4 massive 채널이 정규화 에너지 0.28–0.80 (사전 기준 미통과, 해석 주의).
 **판단**: keep — 대체 trial 은 모든 층에서 첫 호출부터 실제 task 쪽 (87–90%); 바구니 20·25 cm feature 는 거리 비례 (66–100%), 반대편은 다른 feature 묶음; 단계 feature 는 가운데 층. 사용 5.11 GPU-h (상한 6: 1단계 0.07, smoke 0.05, 수집 6층+토큰 2.29, 수집 12층 2.28, 학습 0.41).
 
