@@ -43,6 +43,7 @@ pg17 출력은 action 생성에 쓰이지 않고 표현이 소수 방향에 몰�
 제외하거나 작은 dictionary 로 다시 학습. 사용 GPU-h ≈ 11.2 (승인 14; smoke·설치 1.7, idle 낭비 0.5 포함).
 
 ## goal15 — LIBERO-Goal 새 task instruction 15개 (T020 custom, kubectl A100×1, 2026-11-10)
+(2026-11-27 사람 지시로 /outputs 의 goal15 폴더 삭제: 같은 15개 지시를 cand31 (g01–g05, g08–g10, g14–g16, g20, g21, g26, g27) 에서 다시 평가. 아래 표와 판단은 유지, 원본은 Mac mini.)
 사람이 만든 LIBERO-Goal 변형 15개 (학습 task 와 같은 g06·g12 제외) 를 학습 데이터 형식 문장으로, 학습과 같은 장면·init (0–9) 에서 평가. 다중 목표 추적으로 학습 10개 목표 도달도 기록.
 results.tsv 원문: `bench-pi05lib-goal15_trainfmt	done	cdd3aec6d7a6	sc-bench-g1xK1	0.84	2026-11-10T02:56:30+00:00	jobs=1;ours-goal-custom-goal15:n=150;sr_orig=0.253;sr_new=0.220`
 (bench_version ours-v1/instr-866b36d5/hf-libero-0.1.4/fix-fix1-d18559ff, exec single). 데이터: Mac mini ~/workspace/baccus/VLA-shortcut-exps/goal15/ (서버 같은 경로).
