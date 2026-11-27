@@ -52,6 +52,7 @@ shortcut robustness 를 바로 평가하는 환경. 학습·대규모 평가 = 4
 - 2026-11-25 T028 디스크: spec 그대로 105 GB > 60 → 사람 결정 A안 (≤80 GB, 무손실 압축) → 실측 ≈90 GB (층 17 massive activation 때문에 fp32) → 사람 결정 95 GB 까지 승인. GPU 예상 ≈2 GPU-h.
 - 2026-11-26 사람 지시: VGI-102 GPU 0 에서 T031 (동작 담당 SAE: 1단계 T028 데이터 + 2단계 LIBERO 학습 데이터 수집·학습), 상한 4 GPU-h → 사람 지시로 18층 전부 + 모든 SAE 궤적 분석으로 확장, 상한 6 GPU-h. 학습 데이터 (HuggingFaceVLA/libero ≈35 GB) 와 수집 activation 은 /data0/woosung/datasets/VLA-shortcut-exps 에 (사람 지정).
 - 2026-11-26 사람 지시: VGI-102 GPU 0 에서 T034 (crosscoder: 동작 담당 / 이해 담당 수집 + 학습 / 합침), T033 (CPU) 과 동시에. 상한 8 GPU-h (GPU 0 벽시계), 이해 담당 수집 디스크 ≤ 60 GB (/data0). 시작 시점 GPU 0 에 이 컨테이너 밖 프로세스 (≈5.4 GB, ≈98% util) 가 같이 돌고 있음 → 느릴 수 있음. → 2026-11-26 이해 담당 수집이 공유 GPU 0 에서 기준의 40% 속도 (8 h 초과 예상) → 사람 지시로 T034 나머지 (수집 이어서 · VLM · joint) 를 VGI-102 GPU 1 로 이동, 상한 8 GPU-h 유지 (GPU 0 사용분 포함). 결과 5.47 GPU-h 사용 (GPU 0 2.60, GPU 1 2.87). 수집 중 libero/hf_cache (Arrow, 59 GB) 가 자동으로 다시 생김.
+- 2026-11-27 사람 지시: VGI-102 GPU 1 에서 T035 (이해 담당 self-attention 기록: ① 구간 6×6 per head 전체 1,560 ep, ② 지시문 token ↔ 이미지 patch head 합 전체, ③ head 합 전체 행렬은 표준 Goal·Object·Spatial 300 ep 만). 상한 2 GPU-h, /data0 150 GB.
 - kubectl 서버 사용량: T015 smoke 2.0 GPU-h (2026-10-31), VLM SAE ≈14 GPU-h 승인 → 실제 합계 ≈11.2 GPU-h (smoke 포함).
 - **2026-10-30 사람 지시: GPU 를 쓰는 일은 smoke 포함 모두 kubectl 서버에서 (baccus-VLA-shortcut-exps 세션에 넘김). 이 컨테이너 GPU 0 은 쓰지 않는다.** L2 명세는 CPU 테스트 + 서버용 smoke 스크립트로.
 - 2026-10-25 사람 지시: 당분간 GPU 0번만 사용. launch.sh 는 GPU 를 고를 수 없으므로 run 은 CUDA_VISIBLE_DEVICES=0 에서 순서대로 직접 실행
