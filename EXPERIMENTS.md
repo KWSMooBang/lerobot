@@ -128,3 +128,13 @@ T032 (이해 담당 pg00–17) · T031 (동작 담당 L00–17, 단계 9) SAE co
 - 합침: 살아 있는 6,930 중 99.5% 가 두 모델에 걸침 (VLM 쪽 모든 층, 동작 쪽 깊은 층) — 같은 시점에 함께 켜짐 (대부분 task 정체성) 이지 전달 경로 증거 아님.
 - 지시 feature 깊이: 이해 담당에서 층 0 부터 모든 층에 고르게 (늦게 생기지 않음), 동작 담당에서는 층 9 이후. 대체 trial 194: 실제 task 지수 0.70 / 0.76 / 0.73 (동작 / 이해 / 합침), 지시 0.08 / 0.09 / 0.06; 지시 feature 는 호출 0 에 약하게 켜졌다가 (이해 0.20) 호출 5 까지 꺼짐 — 층이 아니라 시간에 따라 사라짐.
 **판단**: keep — 층 깊이를 같은 feature 로 따라가도 결론은 같음: 지시 feature 는 모든 층에서 약하고 (자기 task 의 약 1/8) 움직이기 시작하면 사라지며, 실제 task feature 가 지배. 동작 담당은 층별 SAE 보다 9배 적은 켜짐으로 같은 품질 → 저차원. 한계: 입력이 token 평균 (지시문 token 3%) 이라 지시 정보가 묻힐 수 있음 → next 후보: token 별 SAE / crosscoder. 사용 5.47 GPU-h (상한 8: GPU 0 2.60, GPU 1 2.87). 디스크: activation 30 GB, 가중치 17 GB, 캐시 25 GB, 수집 중 자동 재생성된 libero/hf_cache 59 GB.
+
+## T035 이해 담당 self-attention 기록 (VGI-102 RTX 4090 GPU 1, 2026-11-27)
+T028 재생 입력으로 prefix 만 다시 계산해 attention 가중치 (softmax 뒤) 를 읽음. ① 구간 6×6 per head (C,18,8,6,6) f32 + ② 지시문 token ↔ 이미지 patch head 평균 (C,18,n_i,512)/(C,18,512,n_i) f16 → 1,560 ep, 16.2 GB; ③ 전체 행렬 head 평균 (C,18,V,V) f16, V ≤ 574 → 표준 Goal·Object·Spatial 300 ep, 77.7 GB. queue 밖 실행이라 results.tsv 행 없음.
+출력: /outputs/VLA-shortcut-exps/vlm_attn/ (README · headline.json · summary.json · figures/), 원본 /data0/…/vlm_attn/. 코드 exp/sc-vlm-attn 0eea1a85.
+확인: 층 출력이 T028 과 bit 일치 1,542/1,560 (나머지 r ≥ 0.99999998, 구간 평균 scatter_add 비결정성), 가려진 key 몫 정확히 0, 행 합 오차 ≤1.9e-3 (bf16), ③→① 차이 ≤2.4e-4.
+- 이미지 → 지시문 attention: 층 0 0.0008, 층 1 0.11, 이후 0.05–0.14 (층 6·9·12 정점) — 깊을수록 커지지 않음 → T032 의 "깊은 층일수록 지시 영향 큼" 은 attention 몫 증가가 아니라 층마다 조금씩 읽은 것이 residual 에 쌓인 것으로 보임.
+- 지시문 → 이미지: 층 1–8 0.21–0.43 (주로 손목), 이후 0.10–0.26.
+- BOS 가 attention sink: 층 13–16 에서 유효 query 의 0.48–0.69 (층 15 최대).
+- 층 profile 이 set · Goal pool (학습 / 조합 성공 / 학습 task 로 빠짐) 사이에 거의 같음 → 지시를 무시한 trial 도 지시문을 보는 attention 양은 같음. 에피소드 안 변화 작음 (Object·Spatial·바구니는 잡은 뒤 층 4·16 에서 조금 증가, Goal 평탄).
+**판단**: keep — 분석용 데이터. 사용 ≈1.1 GPU-h (상한 2), 94 GB (상한 150). next: attention × value 크기 (sink 보정), ② 로 단어 → 물체 patch 대응, 성공 / 대체 trial 의 patch 수준 차이.
