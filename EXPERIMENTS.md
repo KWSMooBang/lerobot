@@ -150,3 +150,7 @@ pi05lib × LIBERO-PRO 4 suite × 변형 (none / object / position / semantic / t
 ## T036 LIBERO-PRO attention overlay 영상 (CPU, 2026-11-27)
 T023 이 평가 중 기록한 `attn_img` · `attn_mass` 를 평가 영상 frame 에 겹침 (cand31 형식: agentview / wrist × 원본 · L0–5 · L6–11 · L12–17, 카메라 attention 비율 표기, 호출당 1 frame). 영상 있는 1,739 ep 전부 (영상 없는 1,651 ep 은 모두 성공, index.csv 에 표시) + 항목별 정지 그림 339 장, 1.1 GB. 확인: 방향 그대로 (같은 upright 를 거침; PRO goal-none 과 cand31 의 평균 patch 지도 상관 .89–.96, 180° 회전 시 −.17–.20), patch 순서 · 비율 정의 cand31 과 같음 (차이 ≤3.3e-5), frame 시점 1,739/1,739 일치. 출력 experiments/libero_pro/8_attention_overlay/ (옛 analysis/pro_traj/attention_overlay), 코드 exp/sc-pro-overlay f58a452b. GPU 0 h.
 **판단**: keep — 보기용 자료.
+
+## T037 LIBERO-PRO 시도별 색 궤적 (CPU, 2026-11-28)
+T023 의 6개 특징 (동작 담당 · 이해 담당 · SigLIP · patch attention · 입력 종류 attention · 예측 action) 을 suite 별 none PCA-2 평면에 그리되, 조건 (suite × task × 변형) 마다 10번 시도를 init 고정 색으로 구분 (회색 = 같은 task 의 none 10번, ○ 시작 · × 잡기 · ■ 놓기 · 끝 ● 성공 / ✕ 실패 / ◆ 원래 task 를 함). 339장 + 요약 68장, 300 MB. 출력 experiments/libero_pro/9_trial_traj/, 코드 exp/sc-pro-trial-traj 34b5098c. GPU 0 h.
+**판단**: keep — 보기용 자료. 예: Spatial task01 task 변형 (새 목표 4, 원래 task 4) 에서 새 목표를 해낸 init 4·6·7·8 은 patch attention 궤적이 잡기 전에 원래 시도들과 다른 영역으로 감.
