@@ -154,3 +154,10 @@ T023 이 평가 중 기록한 `attn_img` · `attn_mass` 를 평가 영상 frame 
 ## T037 LIBERO-PRO 시도별 색 궤적 (CPU, 2026-11-28)
 T023 의 6개 특징 (동작 담당 · 이해 담당 · SigLIP · patch attention · 입력 종류 attention · 예측 action) 을 suite 별 none PCA-2 평면에 그리되, 조건 (suite × task × 변형) 마다 10번 시도를 init 고정 색으로 구분 (회색 = 같은 task 의 none 10번, ○ 시작 · × 잡기 · ■ 놓기 · 끝 ● 성공 / ✕ 실패 / ◆ 원래 task 를 함). 339장 + 요약 68장, 300 MB. 출력 experiments/libero_pro/9_trial_traj/, 코드 exp/sc-pro-trial-traj 34b5098c. GPU 0 h.
 **판단**: keep — 보기용 자료. 예: Spatial task01 task 변형 (새 목표 4, 원래 task 4) 에서 새 목표를 해낸 init 4·6·7·8 은 patch attention 궤적이 잡기 전에 원래 시도들과 다른 영역으로 감.
+
+## T038 동작 담당 attention 층 × head (VGI-102 RTX 4090 GPU 1, 2026-11-30)
+Goal · Spatial · Object 30 task 의 성공 1 + 실패 전부 (G1 i9, G3 i2, G4 i8, O8 i6, S4 i4, S5 i0) = 36 ep 를 재생해 층 18 × head 8 × patch 512 attention (다듬기 10 단계 모두) 과 입력 7종 비율을 기록. 확인: T028 과 action 차이 0, attn_head 차이 ≤3.6e-7, attn_img r = 1.000000; T021 추출과 r ≥ 0.99994. 출력 experiments/libero_attn_layer_head/ (README · index.csv · summary/), 원본 /data0/…/cache/t038_attn_layer_head/ (1.19 GB), 코드 exp/sc-attn-layer-head 422a453e.
+- head 역할이 task · suite 와 무관하게 고정: 앞 카메라 L3–4 H0 (52–66%), L7–8 H7 (35–44%); 손목 여러 head (L0 H6 81%, L2 H7 70%, L13 H3 79%, L14 H0–1 54–70%); **지시문은 거의 L16 H3 하나 (평균 71%, 다른 칸 대부분 <10%)**; BOS sink L0–1 전 head + L11 H1/H2/H6; L15–17 은 주로 action token.
+- L16 H3 지시문 몫: Spatial · Object 0.71–0.89 로 일정, Goal task 사이 0.05–0.96 (G1 서랍 열기 0.05).
+- 못 잡은 실패 3개 (G3 i2, G4 i8, S5 i0) 는 같은 head 가 같은 방향으로 바뀜: L12 H4 손목 → action (−36~−50 / +32~+52 pp), L13 H4 BOS ↓, L6 H2 상태 ↑, G4 · S5 는 L16 H3 지시문 ↓ (−49, −30 pp). 잡고 놓은 실패 (S4 i4, O8 i6) 는 성공과 비슷. n=6, 행동의 결과일 수 있음.
+**판단**: keep — 층 묶음 · head 평균에서 "지시문 3%" 로 보이던 것이 실제로는 head 하나 (L16 H3) 의 강한 attention. 사용 0.11 GPU-h (상한 0.5), 디스크 1.19 GB + 그림 0.45 GB. next 후보: L16 H3 를 다른 데이터 (조합 · LIBERO-PRO task 변형) 에서 보기, head 단위 개입 (ablation).
