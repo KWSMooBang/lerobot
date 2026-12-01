@@ -141,3 +141,13 @@ length so the smoke sees the first steps of the real schedule, not a compressed 
 
 Report: stage-0 result, smoke numbers, recommended pilot config (batch, C, steps) with GPU-h for 50k and 100k
 steps, what needs tuning (importance coeff first, lr, adversarial lr), risks.
+
+## Addendum A (2026-12-01, after the smoke; results in /outputs/VLA-shortcut-exps/vpd/README.md)
+- `PiComponentLinear` now keeps the original weight tensor (no clone). The GPU difference it was meant to fix
+  turned out to be lerobot's own: freezing the parameters alone (`freeze_diag.py`, no VPD) changes the GPU
+  training forward by max |Δv| 0.0302, the same number every post-install check showed; KV-cache inference is
+  unaffected; CPU is bit-exact everywhere. The reference for VPD is the frozen model, against which masks 1 + Δ
+  gives D = 0 and max |Δv| = 0 in every GPU eval.
+- Smoke findings that change the recommended recipe (not run here): importance coeff 2e-4 collapses CI on both A
+  and B (sweep {2e-6 … 2e-4} first); the 400-step faithfulness warmup is eps-limited on B (mean-normalised Δ-L2
+  gives grads ~1e-9 < Adam eps 1e-8) → 4,000 warmup steps or eps 1e-12; the paper-size CI does not fit 24 GB.
