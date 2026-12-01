@@ -25,6 +25,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
+_NANUM = Path("/usr/share/fonts/truetype/nanum/NanumGothic.ttf")
+if _NANUM.exists():
+    matplotlib.font_manager.fontManager.addfont(str(_NANUM))
+plt.rcParams["font.family"] = ["DejaVu Sans", "NanumGothic"]  # arrows from DejaVu, Hangul falls back to Nanum
+plt.rcParams["axes.unicode_minus"] = False
+
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
 from bench.ours.schedule import first_hold  # noqa: E402
@@ -134,7 +140,7 @@ def episode_row(e: dict[str, Any], jdir: Path, c: dict[str, Any], source: str) -
     nxt = None
     if after is not None:
         for s, _i, _k in grasp_runs(grasped, after):
-            if obj not in s.split("|"):
+            if obj not in s.split("|") and any(o in JUDGE.MOVABLE for o in s.split("|")):
                 nxt = s
                 break
     r["next_grasp"] = nxt
