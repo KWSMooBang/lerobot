@@ -151,3 +151,61 @@ steps, what needs tuning (importance coeff first, lr, adversarial lr), risks.
 - Smoke findings that change the recommended recipe (not run here): importance coeff 2e-4 collapses CI on both A
   and B (sweep {2e-6 … 2e-4} first); the 400-step faithfulness warmup is eps-limited on B (mean-normalised Δ-L2
   gives grads ~1e-9 < Adam eps 1e-8) → 4,000 warmup steps or eps 1e-12; the paper-size CI does not fit 24 GB.
+
+## Addendum B — stage 2, config A only (written 2026-12-01 before any stage-2 result; human approval: A, ≤ 15 GPU-h, GPU 1)
+
+**Fast path (replaces the data wait).** With only expert matrices decomposed, the prefix stream and everything
+below layer 16 do not depend on the masks. `build_store.py` therefore stores, per observation, the expert hidden
+state at L16, the adaRMS condition and the VLM L16/L17 keys/values of the valid prefix tokens (`vpd_store.py`);
+training (`train_store.py`) reads B of them per step (prefetch thread) and runs the expert stream only
+(`JointStack.expert_layer`, the expert half of `compute_layer_complete` with the VLM half's K/V given; equal to the
+joint path in a CPU test; on real data the gap to the stored joint-path velocity is reported as
+`D_fastpath_vs_joint` / `maxabs_fastpath_vs_joint`). Consequence: (ε, t) are fixed per observation (as before)
+and the training data is a finite pool — **train pool = training-episode frames with frame_index % 4 == 0**
+(≈ 61k observations); the main run cycles it for several epochs (reported).
+
+**Eval sets** (one store each, ≈ 512 observations, final eval on all, metrics reported per set):
+heldout = 512 seeded frames of the 10 % held-out LIBERO episodes (ground-truth chunk); T028 replay inputs
+(`rich_acts/manifest.csv`): goal_train (Goal train10, 100 eps), cand31_new (cand31 outcome new / new_byproduct,
+60 eps), cand31_fallback (cand31 outcome trained = executed a training task instead, 149 eps), basket
+(near / opp / far20 / far25, 400 eps), l90_lscene (LIBERO-90 lscene, 200 eps); calls per episode
+= round(512 / #episodes), seeded. Replay clean action = the policy's own 10-step chunk under the episode's original
+noise (no ground truth exists), ε = that noise, t ~ Beta(1.5, 1)·0.999 + 0.001 seeded per (episode, call).
+σ²_d (D normaliser) from the first 512 train-pool observations, fixed per run.
+
+**Sweep.** coeff_imp ∈ {2e-6, 6e-6, 2e-5, 6e-5, 2e-4}, 5,000 steps each, batch 16, schedules (lr cosine, p 2 → 0.4)
+compressed onto the 5,000 steps (so each run reaches p = 0.4; the handbook's caveat applies: this ranks
+coefficients, it does not reproduce the main run's trajectory). Everything else as §6 (frequency β 0.5,
+Δ-L2 1e7, warmup 400, lr 5e-5, PPGD lr 0.01). Final eval on heldout (512 obs, chunks of 64; fresh PGD with one
+shared source per chunk, read-outs 20/40/80/160).
+
+**Selection rule** (heldout final eval; D_zero = zero-masked D of the same run, the cost of deleting all four
+L16 attention matrices; Σrank = 1024 + 256 + 256 + 1024 = 2560):
+1. feasible ⇔ PGD20 ≤ 0.5·D_zero **and** PGD160 ≤ D_zero **and** D_unmasked ≤ 1e-3·D_zero **and**
+   L0 (CI > 0, per action token, summed over q/k/v/o) ≤ 0.25·Σrank = 640;
+2. choose the feasible coefficient with the smallest L0; if two are within 10 % in L0, the one with lower PGD20;
+3. if none is feasible: drop the PGD160 condition and apply 2; if still none, take the smallest PGD20 among
+   L0 ≤ 640 and report "no coefficient met the robustness threshold" (main run proceeds, flagged); if no run has
+   L0 ≤ 640, the smallest PGD20 overall, flagged.
+CI collapse (D_ci_masked ≥ 0.9·D_zero) is reported per run.
+
+**Main run.** chosen coefficient, 50,000 steps, batch 16, schedules over 50,000 steps, periodic heldout eval every
+1,000 steps (128 obs, PGD20), checkpoints every 5,000 steps, final eval on all six sets (512 obs each).
+Convergence call: PGD20 and L0 on the periodic eval change < 10 % between the 40k–45k and 45k–50k windows.
+
+**Anchor check (T038: expert L16 H3 sends ≈ 71 % of its attention to instruction tokens).** On the final
+checkpoint, all six eval stores pooled (and per set):
+- H3 instruction share per observation = mean over the 50 action queries of the L16 head-3 attention on keys
+  with segment "task" (T021/T028 `prompt_layout` split), target-mode forward;
+- tracking: Spearman ρ across observations between each alive q-subcomponent's CI (mean over the 50 positions;
+  alive = mean CI > 1e-3) and the H3 instruction share; candidates = top 5 by ρ with ρ ≥ 0.3;
+- static: for subcomponent c, the head-3 slice of U_c (its query direction), RoPE'd at the query positions,
+  dotted with the stored VLM L16 keys (scaled as the model): mean over instruction keys minus mean over the other
+  valid keys; percentile among all alive q-subcomponents;
+- ablation: candidates' masks → 0 (all else 1, Δ on), change of H3's instruction share and of the other seven
+  heads' instruction shares, vs 10 random sets of the same size drawn from alive q-subcomponents;
+- verdict: **recovered** if candidates exist, their static score is ≥ 90th percentile, ablation lowers H3's
+  instruction share by ≥ 25 % (relative) while the other heads' mean |change| and the random sets' H3 change are
+  each < 1/3 of it; otherwise **absent** if the run passed the convergence call, else **unconverged**.
+Note: VPD's forward is a training-style forward at one (x_t, t); T038 averaged the 10 inference denoising steps.
+The H3 share is recomputed here on our forwards, so the comparison is internal.

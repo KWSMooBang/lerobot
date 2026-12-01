@@ -50,9 +50,10 @@ if str(HERE) not in sys.path:
 import nano_param_decomp_run as ref  # noqa: E402
 
 from lerobot.policies.common.flow_matching import FlowConvention, make_flow_matching_inputs  # noqa: E402
-from lerobot.policies.common.vla_utils import make_att_2d_masks  # noqa: E402
+from lerobot.policies.common.vla_utils import make_att_2d_masks, prepare_attention_masks_4d  # noqa: E402
 from lerobot.policies.pi05.modeling_pi05 import compute_layer_complete  # noqa: E402
-from lerobot.policies.pi_gemma import layernorm_forward  # noqa: E402
+from lerobot.policies.pi_gemma import _gated_residual, layernorm_forward  # noqa: E402
+from transformers.models.gemma import modeling_gemma  # noqa: E402
 from lerobot.utils.constants import OBS_LANGUAGE_ATTENTION_MASK, OBS_LANGUAGE_TOKENS  # noqa: E402
 
 Stream = Literal["vlm", "ae"]
@@ -271,6 +272,48 @@ class JointStack:
         out = out[:, -self.chunk :].to(torch.float32)
         return self.out_proj(out)[..., : self.action_dim]
 
+    # ------------------------------------------------------------ expert-only path (no VLM matrix decomposed)
+    def prefix_kv(self, L: int, h: Tensor, pos: Tensor) -> tuple[Tensor, Tensor]:
+        """VLM layer L's keys (post-RoPE) and values for prefix hidden states h [B, S, D] at positions pos."""
+        layer = self.pg_layers[L]
+        hn, _ = layernorm_forward(layer.input_layernorm, h, None)
+        B, S = hn.shape[:2]
+        hd = layer.self_attn.head_dim
+        k = layer.self_attn.k_proj(hn).view(B, S, -1, hd).transpose(1, 2)
+        v = layer.self_attn.v_proj(hn).view(B, S, -1, hd).transpose(1, 2)
+        cos, sin = self.rotary_emb(torch.zeros(B, S, hd, device=k.device, dtype=k.dtype), pos)
+        _, k = modeling_gemma.apply_rotary_pos_emb(k, k, cos, sin, unsqueeze_dim=1)
+        return k, v
+
+    def expert_layer(
+        self, L: int, s: Tensor, k_pre: Tensor, v_pre: Tensor, att4d: Tensor, pos: Tensor, adarms: Tensor
+    ) -> tuple[Tensor, Tensor]:
+        """The expert half of `compute_layer_complete` with the VLM half's keys/values given (the prefix stream
+        does not depend on the suffix). Returns (suffix output, attention weights [B, H, S, P + S])."""
+        pg, layer = self.pg_layers[L], self.ae_layers[L]
+        h, gate = layernorm_forward(layer.input_layernorm, s, adarms)
+        B, S = h.shape[:2]
+        hd = layer.self_attn.head_dim
+        q = layer.self_attn.q_proj(h).view(B, S, -1, hd).transpose(1, 2)
+        k = layer.self_attn.k_proj(h).view(B, S, -1, hd).transpose(1, 2)
+        v = layer.self_attn.v_proj(h).view(B, S, -1, hd).transpose(1, 2)
+        cos, sin = self.rotary_emb(torch.zeros(B, S, hd, device=q.device, dtype=q.dtype), pos)
+        q, k = modeling_gemma.apply_rotary_pos_emb(q, k, cos, sin, unsqueeze_dim=1)
+        att, w = modeling_gemma.eager_attention_forward(
+            pg.self_attn, q, torch.cat([k_pre, k], 2), torch.cat([v_pre, v], 2), att4d, pg.self_attn.scaling
+        )
+        att = att.reshape(B, -1, 1 * 8 * hd)
+        if att.dtype != layer.self_attn.o_proj.weight.dtype:
+            att = att.to(layer.self_attn.o_proj.weight.dtype)
+        out = layer.self_attn.o_proj(att)
+        out = _gated_residual(s, out, gate)
+        after = out.clone()
+        out, gate2 = layernorm_forward(layer.post_attention_layernorm, out, adarms)
+        if layer.mlp.up_proj.weight.dtype == torch.bfloat16:
+            out = out.to(dtype=torch.bfloat16)
+        out = layer.mlp(out)
+        return _gated_residual(after, out, gate2), w
+
 
 @dataclass
 class StepCache:
@@ -287,6 +330,71 @@ class StepCache:
     @property
     def batch(self) -> int:
         return self.embeds[0].shape[0]
+
+    @property
+    def device(self) -> torch.device:
+        return self.embeds[0].device
+
+
+@dataclass
+class ExpertCache:
+    """Expert-only state at the input of layer `start` when no VLM matrix is decomposed: the expert stream's
+    hidden state plus, for every layer ≥ start, the VLM keys/values of the valid prefix tokens (compacted,
+    padded to P with masked keys). `valid` keeps the StepCache interface (only the 'ae' stream has modules)."""
+
+    start: int
+    suffix: Tensor  # [B, 50, Da]
+    adarms: Tensor  # [B, Da]
+    kv: dict[int, tuple[Tensor, Tensor]]  # L → (K [B, 1, P, hd] post-RoPE, V [B, 1, P, hd])
+    att4d: Tensor  # [B, 1, 50, P + 50] additive mask (suffix rows)
+    pos: Tensor  # [B, 50] suffix position ids
+    valid: dict[str, Tensor]
+    seg: Tensor | None = None  # [B, P] segment id of each cached prefix key (anchor analysis), PAD for padding
+    v_target: Tensor | None = None
+
+    @property
+    def batch(self) -> int:
+        return self.suffix.shape[0]
+
+    @property
+    def device(self) -> torch.device:
+        return self.suffix.device
+
+
+def expert_cache_from(
+    stack: JointStack, cache: StepCache, upto: int | None = None
+) -> tuple[ExpertCache, Tensor, Tensor]:
+    """StepCache (at `start`) → ExpertCache: runs the joint layers start..depth−2 once more (no grad) to get the
+    prefix hidden state of every later layer, takes each layer's VLM K/V over the valid prefix tokens, compacts.
+    Returns (cache, prefix valid index [B, P] (−1 = padding), number of valid prefix tokens [B])."""
+    depth = stack.depth if upto is None else upto
+    Sp = cache.embeds[0].shape[1]
+    valid = cache.valid["vlm"]
+    n_valid = valid.sum(1)
+    P = int(n_valid.max())
+    B = valid.shape[0]
+    idx = torch.full((B, P), -1, dtype=torch.long, device=valid.device)
+    for b in range(B):
+        nz = torch.nonzero(valid[b]).flatten()
+        idx[b, : len(nz)] = nz
+    gather = idx.clamp_min(0)
+    kmask = idx >= 0
+    kv: dict[int, tuple[Tensor, Tensor]] = {}
+    embeds = cache.embeds
+    with torch.no_grad():
+        for L in range(cache.start, depth):
+            k, v = stack.prefix_kv(L, embeds[0], cache.pos[:, :Sp])
+            g = gather[:, None, :, None].expand(B, k.shape[1], P, k.shape[-1])
+            kv[L] = (torch.gather(k, 2, g), torch.gather(v, 2, g))
+            if L < depth - 1:
+                embeds = stack.layer(L, embeds, cache.att4d, cache.pos, cache.adarms)
+    Sa = cache.embeds[1].shape[1]
+    att2d = torch.cat([kmask, torch.ones(B, Sa, dtype=torch.bool, device=kmask.device)], 1)[:, None, :].expand(B, Sa, P + Sa)
+    att4d = prepare_attention_masks_4d(att2d).to(cache.att4d.dtype)
+    ec = ExpertCache(
+        cache.start, cache.embeds[1], cache.adarms, kv, att4d, cache.pos[:, Sp:], {"ae": cache.valid["ae"]}
+    )
+    return ec, idx, n_valid
 
 
 @torch.no_grad()
@@ -322,6 +430,7 @@ def run_layers(
     delta_masks: dict[str, Tensor] | None = None,
     routing: dict[str, Tensor] | None = None,
     use_checkpoint: bool = True,
+    attn: dict[int, Tensor] | None = None,
 ) -> Tensor:
     """Velocity [B, chunk, action_dim] from layer `cache.start` on. masks None → target mode (every wrapper).
 
@@ -331,6 +440,8 @@ def run_layers(
     for n, w in wrappers.items():
         assert w.spec is not None
         by_layer.setdefault(w.spec.layer, []).append(n)
+    if isinstance(cache, ExpertCache):
+        return _run_expert(stack, cache, wrappers, by_layer, masks, delta_masks, routing, use_checkpoint, attn)
 
     embeds = cache.embeds
     for L in range(cache.start, stack.depth):
@@ -360,6 +471,48 @@ def run_layers(
             p, s = fn(embeds[0], embeds[1], *flat)
         embeds = [p, s]
     return stack.head(embeds[1], cache.adarms)
+
+
+def _run_expert(
+    stack: JointStack,
+    cache: ExpertCache,
+    wrappers: dict[str, PiComponentLinear],
+    by_layer: dict[int, list[str]],
+    masks: dict[str, Tensor] | None,
+    delta_masks: dict[str, Tensor] | None,
+    routing: dict[str, Tensor] | None,
+    use_checkpoint: bool,
+    attn: dict[int, Tensor] | None,
+) -> Tensor:
+    """`run_layers` for an ExpertCache: expert stream only, prefix keys/values from the cache. `attn` (optional,
+    no-grad use) receives each layer's attention weights [B, H, 50, P + 50]."""
+    s = cache.suffix
+    for L in range(cache.start, stack.depth):
+        names = by_layer.get(L, []) if masks is not None else []
+        flat: list[Tensor | None] = []
+        for n in names:
+            flat += [masks[n], delta_masks[n], None if routing is None else routing[n]]  # type: ignore[index]
+        k_pre, v_pre = cache.kv[L]
+
+        def fn(x: Tensor, *mtensors: Tensor | None, _L: int = L, _names: list[str] = names, _k=k_pre, _v=v_pre) -> Tensor:
+            ws = {n: wrappers[n] for n in _names}
+            m = {n: mtensors[3 * i] for i, n in enumerate(_names)}
+            d = {n: mtensors[3 * i + 1] for i, n in enumerate(_names)}
+            r = {n: mtensors[3 * i + 2] for i, n in enumerate(_names)}
+            with component_mode(ws, m, d, r if routing is not None else None):  # type: ignore[arg-type]
+                out, w = stack.expert_layer(_L, x, _k, _v, cache.att4d, cache.pos, cache.adarms)
+            if attn is not None:
+                attn[_L] = w.detach()
+            return out
+
+        grad_live = torch.is_grad_enabled() and (
+            any(t is not None and t.requires_grad for t in flat) or s.requires_grad or any(wrappers[n].V.requires_grad for n in names)
+        )
+        if use_checkpoint and grad_live and attn is None:
+            s = checkpoint(fn, s, *flat, use_reentrant=False, preserve_rng_state=False)
+        else:
+            s = fn(s, *flat)
+    return stack.head(s, cache.adarms)
 
 
 @torch.no_grad()

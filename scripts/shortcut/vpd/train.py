@@ -126,7 +126,7 @@ def train_step(
     are leaves; only the PPGD term depends on them, so grad/coeff_ppgd = ∂L_ppgd/∂r) instead of a separate
     autograd.grad pass: same values, one backward fewer."""
     ph = phase or _null
-    dev = cache.embeds[0].device
+    dev = cache.device
     main_lr = ref.cosine_lr(step, cfg.n_steps, cfg.main_lr, cfg.main_lr_final_frac)
     ppgd_lr = ref.cosine_lr(step, cfg.n_steps, cfg.ppgd_lr, cfg.ppgd_lr_final_frac, cfg.ppgd_warmup_pct)
     for g in opt.param_groups:
@@ -237,7 +237,7 @@ def calibrate_inv_var(policy, pre, stack, wrappers, batches: list[dict[str, Any]
 
 # ---------------------------------------------------------------------------- eval
 def run_eval(stack, wrappers, ci_fn, cache: pv.StepCache, inv_var: Tensor, pgd_steps: int, use_checkpoint: bool) -> dict[str, float]:
-    dev = cache.embeds[0].device
+    dev = cache.device
     v_t, acts = pv.target_pass(stack, cache, wrappers)
     cache.v_target = v_t
     with torch.no_grad(), torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):

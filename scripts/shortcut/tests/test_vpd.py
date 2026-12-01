@@ -386,3 +386,38 @@ def test_parse_and_c_rule():
     specs = pv.module_specs(pv.parse_layers(pv.CONFIGS["B"]))
     assert len(specs) == 28 and specs[0].path.endswith("language_model.layers.3.self_attn.q_proj")
     assert sum(pv.is_eval_episode(e) for e in range(1693)) in range(140, 200)
+
+
+# ---------------------------------------------------------------------------- expert-only fast path (config A)
+def test_expert_cache_matches_joint_path():
+    """Only expert matrices decomposed → the expert-only path with cached VLM K/V (padding compacted away)
+    gives the joint path's velocity, in target mode, in masked mode and in gradients."""
+    torch.manual_seed(8)
+    tj = TinyJoint()
+    stack = tj.stack()
+    wrappers = pv.install(tj, pv.module_specs({"vlm": [], "ae": [2, 3]}), lambda sp, di, do: pv.default_c(sp.kind, di, do))
+    cache = tiny_cache(stack, start=2)
+    ec, idx, nv = pv.expert_cache_from(stack, cache)
+    assert ec.kv[2][0].shape == (2, 1, 10, 16) and nv.tolist() == [7, 10] and (idx[0, 7:] == -1).all()
+    v_joint, acts_j = pv.target_pass(stack, cache, wrappers)
+    v_exp, acts_e = pv.target_pass(stack, ec, wrappers)
+    torch.testing.assert_close(v_exp, v_joint, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(acts_e["ae.03.o"], acts_j["ae.03.o"], rtol=1e-5, atol=1e-6)
+    masks = {n: torch.rand(2, 6, w.C) for n, w in wrappers.items()}
+    deltas = {n: torch.rand(2, 6) for n in wrappers}
+    grads = []
+    for c in (cache, ec):
+        ms = {n: m.clone().requires_grad_(True) for n, m in masks.items()}
+        v = pv.run_layers(stack, c, wrappers, ms, deltas, None, use_checkpoint=True)
+        (v**2).sum().backward()
+        grads.append((v.detach(), [ms[n].grad for n in ms]))
+    torch.testing.assert_close(grads[0][0], grads[1][0], rtol=1e-5, atol=1e-6)
+    for a, b in zip(grads[0][1], grads[1][1], strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-6)
+    # attention capture: rows sum to 1, padded keys get 0
+    att: dict = {}
+    with torch.no_grad():
+        pv.run_layers(stack, ec, wrappers, attn=att)
+    assert set(att) == {2, 3} and att[2].shape == (2, 8, 6, 10 + 6)
+    torch.testing.assert_close(att[2].sum(-1), torch.ones(2, 8, 6))
+    assert att[2][0, :, :, 7:10].abs().max() == 0
