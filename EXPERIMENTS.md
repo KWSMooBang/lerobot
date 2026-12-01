@@ -161,3 +161,10 @@ Goal · Spatial · Object 30 task 의 성공 1 + 실패 전부 (G1 i9, G3 i2, G4
 - L16 H3 지시문 몫: Spatial · Object 0.71–0.89 로 일정, Goal task 사이 0.05–0.96 (G1 서랍 열기 0.05).
 - 못 잡은 실패 3개 (G3 i2, G4 i8, S5 i0) 는 같은 head 가 같은 방향으로 바뀜: L12 H4 손목 → action (−36~−50 / +32~+52 pp), L13 H4 BOS ↓, L6 H2 상태 ↑, G4 · S5 는 L16 H3 지시문 ↓ (−49, −30 pp). 잡고 놓은 실패 (S4 i4, O8 i6) 는 성공과 비슷. n=6, 행동의 결과일 수 있음.
 **판단**: keep — 층 묶음 · head 평균에서 "지시문 3%" 로 보이던 것이 실제로는 head 하나 (L16 H3) 의 강한 attention. 사용 0.11 GPU-h (상한 0.5), 디스크 1.19 GB + 그림 0.45 GB. next 후보: L16 H3 를 다른 데이터 (조합 · LIBERO-PRO task 변형) 에서 보기, head 단위 개입 (ablation).
+
+## T039 이해 담당 지시문 token → image patch attention, 층 × head (VGI-102 RTX 4090 GPU 1, 2026-12-01)
+T038 과 같은 36 ep 를 prefix 만 재생해 지시문 token 마다 층 18 × head 8 × patch 512 attention 과 입력 종류 비율을 기록. 확인: vlm_seg bit 일치 35/36 (나머지 r 0.99999999), head 평균이 T035 i2p · ③ 과 최대 차이 1.2e-4, 가려진 key 0. 물체 위치는 MuJoCo segmentation 으로 다시 그려 72/72 방향 일치. 출력 experiments/libero_vlm_instr_patch/ (README · summary/), 원본 /data0/…/cache/t039_vlm_instr_patch/ (2.3 GB), 코드 exp/sc-vlm-instr-patch 782c179f.
+- 지시문 token attention 의 평균 25% 가 이미지 (앞 카메라 8%, 손목 17%); 층 1 · 3 · 4 · 8 에서 42–43% 로 최대, 층 0 · 15–17 은 대부분 BOS (59–64%). 이미지 head 는 task · suite 와 무관 (앞 카메라 L8 H6 69%, L3 H5 65%, L3 H4 62%; 손목 L1 H3 95%, L3 H1 65%).
+- **물체 단어는 자기 물체를 봄:** 호출 0 앞 카메라에서 lift (물체 patch 비율 ÷ 물체 면적 비율) 12.1 vs 기능어 5.5, 다른 물체 3.2; 자기 물체 > 기능어 94% (107 쌍), > 다른 물체 87% (99 쌍). 가장 잘 대응하는 칸 L4 H2, L3 H4, L8 H0. 예외는 큰 고정물 (cabinet, wine rack).
+- 실패 (n=6) 는 거의 차이 없음 (token 평균 이미지 몫 −2.6~+2.7 pp). 못 잡은 실패 3개는 L4 H2 앞 카메라 몫 −8~−13 pp 이나 호출 0 에서는 일관되지 않아 행동의 결과로 보임.
+**판단**: keep — 이해 담당은 지시문의 물체 단어를 화면의 해당 물체에 연결함 (grounding). 대체 trial 에서 지시가 무시되는 것은 단어 → 물체 연결 실패가 아니라 그 뒤 단계로 보임. 사용 0.14 GPU-h (상한 0.3), 디스크 2.3 GB + 그림 1.5 GB.
