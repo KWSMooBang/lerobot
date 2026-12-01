@@ -179,3 +179,8 @@ Goodfire VPD (nano 참조 구현, MIT) 를 lerobot π0.5 에 연결. 분해 대�
   - 세트별 (L0 / CI 마스크 D / 확률 D / 전부 지움 D_zero / PGD20 / PGD160): 남겨 둔 LIBERO 22.9 / .0046 / .0016 / .0375 / .0080 / .0123; Goal train 19.3 / .0051 / .0019 / .0359 / .0196 / .0260; cand31 NEW 16.9 / .0048 / .0025 / .0241 / .0454 / .1235; cand31 FALLBACK 20.8 / .0061 / .0028 / .0326 / .0269 / .0402; 바구니 19.1 / .0044 / .0018 / .0283 / .0194 / .0293; LIBERO-90 lscene 17.3 / .0046 / .0019 / .0273 / .0359 / .0560. 평균적 복원은 모든 세트에서 성립 (확률 D 가 D_zero 의 5–10%), 최악 (공유 적대 마스크) 은 cand31 NEW (D_zero 의 1.9× / 5×) · LIBERO-90 (1.3× / 2×) 에서 약함. L0 는 50k 에서도 아직 감소 중 (미수렴).
   - **기준점 회복:** q 조각 하나 (ae.16.q #1014; 평균 CI 0.42, H3 지시문 몫과 ρ 0.34, head 3 query 방향이 지시문 key 점수 1위) 를 지우면 H3 지시문 몫 0.60 → 0.36 (−41%), 다른 head 변화 0.005, 무작위 조각은 0.1%.
   **판단**: keep — VPD 가 이미 아는 지시문 head 를 조각 하나로 다시 찾음 (방법 검증). 다만 쓰고 싶은 평가 분포 (조합 성공 · LIBERO-90) 에서 최악 견고성이 약함 → 다음엔 평가 obs 를 학습에 섞기. next 후보: B′ (동작 담당 L12–17, 빠른 경로 유지, sweep 점당 ≈0.15 GPU-h) 후 이해 담당 따로 (B 50k ≈ 31 GPU-h).
+
+## T041 state 문장 빼고 Goal 조합 (lerobot pi05lib, VGI-102 GPU 1, 2026-12-01) — 중지
+코드 exp/sc-nostate c4b14a11 (WIP, push 됨): sc-bench · policy_server 에 `--state-in-prompt {on,off}` (off = pi05 단계 include_state_in_prompt=False → "Task: …;\nAction: ", bench_version /nostate). 테스트 17 통과 + 느린 실체크포인트 테스트 통과 (on = 원래와 action bit 일치, off = 문장 정확).
+- smoke-state 4 ep (g01/g13 × init 0–1, activation 기록) 만 실행, 0.05 GPU-h. state 없음 smoke · 본 run 없음. 출력 /outputs/VLA-shortcut-exps/smoke/T041/.
+**판단**: discard (사람 결정으로 중지). openpi 공식 pi05_libero 는 원래 state 를 안 받고 문장도 "{지시문}\n" 이라, lerobot 체크포인트에서 문장만 바꾸면 형식 변화가 섞임 → T042 (openpi 체크포인트, openpi 평가 설정) 로 대체. `--state-in-prompt` 옵션은 브랜치에 남겨 둠 (state 숫자 고정 대조 등에 재사용 가능).
