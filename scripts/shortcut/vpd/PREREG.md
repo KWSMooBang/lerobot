@@ -213,3 +213,11 @@ The H3 share is recomputed here on our forwards, so the comparison is internal.
   query contribution is (x·V_c)·U_c, so its effect on H3's instruction-vs-other logit is (x·V_c)·static_c. The
   verdict uses eff_c = static_c × mean activation (x·V_c over observations and action positions), percentile among
   alive q-subcomponents ≥ 90; static_c and |static_c| percentiles are reported too.
+
+## Addendum C (2026-12-01, after the stage-2 main run) — post-hoc, not pre-registered
+- The main run's final eval chunks replay stores in store order (grouped by episode: 7–13 episodes per 64-obs
+  chunk), so the shared fresh-PGD source could fit few episodes. `eval_sets.py --order shuffled` re-evaluates
+  with seeded permutations (43–58 episodes per chunk). Both are reported; the per-set table in the README uses the
+  shuffled one. This comparison was added after seeing the results.
+- Convergence call (pre-registered): PGD20 flat (0.3 %), L0 −17 % between 40–45k and 45–50k → L0 not converged
+  (p anneals to the last step). The anchor verdict "recovered" does not rely on it.
