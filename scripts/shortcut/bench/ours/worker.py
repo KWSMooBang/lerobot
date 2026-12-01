@@ -133,7 +133,10 @@ def run_episode_remote(
 ) -> dict[str, Any]:
     """run_eval.run_episode with the policy behind the server (reset → chunks of n_action_steps)."""
     eid = f"{unit['unit_id']}/{v.variant}/i{init_idx}"
-    client.reset(eid, ep_seed, v.instruction)
+    rel = video_relpath(unit["suite"], unit["task_id"], v.condition, v.variant, init_idx, unit["repeat_idx"])
+    # record_key / record_meta are only used by a --record-activations server: <job_id>/<video rel>.npz
+    record_meta = {"job_id": unit["job_id"], "rel": rel, "variant": v.variant, "init_idx": init_idx}
+    client.reset(eid, ep_seed, v.instruction, record_key=f"{unit['job_id']}/{rel}", record_meta=record_meta)
     ep = EpisodeStepper(
         env, v, init_idx, ep_seed, unit["max_steps"], new_goal, record_video, unit["run"]["tag"], probe_cls,
         orig_goal, track,
@@ -154,8 +157,11 @@ def run_episode_remote(
             t_policy += time.perf_counter() - tic
         done = ep.step(queue.popleft())
         obs = ep.obs
-    client.end(eid)
-    return ep.result(t_policy)
+    activations = client.end(eid)
+    res = ep.result(t_policy)
+    if activations:  # only with a recording server
+        res["activations"] = activations
+    return res
 
 
 def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
