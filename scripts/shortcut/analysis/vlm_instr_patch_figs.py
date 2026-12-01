@@ -372,7 +372,15 @@ def grounding(r: dict[str, Any], e: dict[str, Any]) -> list[dict[str, Any]]:
             ac = a[..., ci * 256 : (ci + 1) * 256]  # (18, 8, n, 256)
             tot = ac.sum(-1)
             on = (ac * mk).sum(-1) / np.maximum(tot, 1e-12)  # (18, 8, n) on-object share of the camera attention
+            others = sorted({o for ww, ob in enumerate(wobj) for o in ob if ob and not set(ob) & set(objs)
+                             and not any(names[o].split(":")[0] == names[q].split(":")[0] for q in objs)})
+            oth = np.full((NL, NH), np.nan)
+            if others:
+                mo = np.clip(masks[others, ci].sum(0), 0, 1)
+                if mo.mean() >= 1 / 256:
+                    oth = ((ac[:, :, j] * mo).sum(-1) / np.maximum(tot[:, :, j], 1e-12)) / float(mo.mean())
             res.append({"dir": r["dir"], "token": e["labels"][j], "j": j, "word": e["words"][w], "cam": cam,
+                        "other": oth, "other_objects": [names[i] for i in others],
                         "objects": [names[i] for i in objs], "area": area, "own": on[:, :, j] / area,
                         "func": on[:, :, func].mean(-1) / area if func else np.full((NL, NH), np.nan),
                         "cam_share": tot[:, :, j]})  # fmt: skip
@@ -461,7 +469,7 @@ def summary(rows: list[dict[str, Any]], out: Path) -> dict[str, Any]:
                           "lift = (token's attention on the object's patches / its attention on that camera) / "
                           "(object area / 256); control = function tokens of the same sentence on the same mask",
                           "n_token_cam": len(gr), "words": sorted({g["word"] for g in gr})}  # fmt: skip
-    fig, axs = plt.subplots(2, 4, figsize=(13, 10.5), constrained_layout=True)
+    fig, axs = plt.subplots(2, 5, figsize=(16, 10.5), constrained_layout=True)
     for ci, cam in enumerate(CAMS):
         gs = [g for g in gr if g["cam"] == cam]
         if not gs:
@@ -469,10 +477,13 @@ def summary(rows: list[dict[str, Any]], out: Path) -> dict[str, Any]:
         own = np.stack([g["own"] for g in gs])
         fun = np.stack([g["func"] for g in gs])
         sh = np.stack([g["cam_share"] for g in gs])
+        oth = np.stack([g["other"] for g in gs])
         lg_own, lg_fun = np.log2(np.maximum(own, 1e-3)), np.log2(np.maximum(fun, 1e-3))
         panels = [("object word → own object\nmean log2 lift", lg_own.mean(0), DIV, 3),
                   ("function words → same object\nmean log2 lift", np.nanmean(lg_fun, 0), DIV, 3),
                   ("object word − function words\n(log2 lift)", (lg_own - lg_fun).mean(0), DIV, 3),
+                  ("own object − other named objects\n(same token, log2 lift)",
+                   np.nanmean(lg_own - np.log2(np.maximum(oth, 1e-3)), 0), DIV, 3),
                   (f"object word share on {cam}", sh.mean(0), SEQ, None)]  # fmt: skip
         for c, (name, x, cmap, lim) in enumerate(panels):
             ax = axs[ci, c]
@@ -497,6 +508,11 @@ def summary(rows: list[dict[str, Any]], out: Path) -> dict[str, Any]:
             "cells_mean_log2_lift_gt1": round(frac_up, 3),
             "share_weighted_lift_all_cells": round(float((sh * own).sum() / sh.sum()), 3),
             "share_weighted_lift_func": round(float(np.nansum(sh * fun) / sh.sum()), 3),
+            "share_weighted_lift_other_objects": round(float(np.nansum(sh * oth) / sh[~np.isnan(oth)].sum()), 3),
+            "n_with_other_objects": int((~np.isnan(oth[:, 0, 0])).sum()),
+            "frac_token_cam_own_gt_other_share_weighted": round(float(np.mean([
+                (g["cam_share"] * g["own"]).sum() > np.nansum(g["cam_share"] * g["other"]) for g in gs
+                if not np.isnan(g["other"]).all()])), 3),
             "top8_cells_own_minus_func_log2": [[int(a), int(b), round(float((lg_own - lg_fun).mean(0)[a, b]), 2),
                                                 round(float(own.mean(0)[a, b]), 2), round(float(sh.mean(0)[a, b]), 4)]
                                                for a, b in top],
@@ -513,13 +529,17 @@ def summary(rows: list[dict[str, Any]], out: Path) -> dict[str, Any]:
     words: dict[str, Any] = {}
     for g in gr:
         k = f"{g['word']}|{g['cam']}"
-        w = words.setdefault(k, {"n": 0, "own": 0.0, "func": 0.0, "objects": sorted(set(g["objects"]))})
+        w = words.setdefault(k, {"n": 0, "own": 0.0, "func": 0.0, "other": [], "objects": sorted(set(g["objects"]))})
+        if not np.isnan(g["other"]).all():
+            w["other"].append(float(np.nansum(g["cam_share"] * g["other"]) / g["cam_share"].sum()))
         sh = g["cam_share"]
         w["n"] += 1
         w["own"] += float((sh * g["own"]).sum() / sh.sum())
         w["func"] += float(np.nansum(sh * g["func"]) / sh.sum())
     stats["grounding"]["per_word"] = {k: {"n": v["n"], "lift": round(v["own"] / v["n"], 2),
-                                          "func_lift": round(v["func"] / v["n"], 2), "objects": v["objects"]}
+                                          "func_lift": round(v["func"] / v["n"], 2),
+                                          "other_obj_lift": round(float(np.mean(v["other"])), 2) if v["other"] else None,
+                                          "objects": v["objects"]}
                                       for k, v in sorted(words.items())}  # fmt: skip
     fig_mask_check(rows, s)
     fig_grounding_examples(rows, E, s)
