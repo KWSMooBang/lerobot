@@ -10,7 +10,9 @@ max_steps.
 User-designed variants (T020, scripts/shortcut/variants): `condition: custom` with `variants: [id, ...]`
 (default: every variant of the suite) and optional `variants_dir` (default scripts/shortcut/variants) and
 `name` (job id suffix, to keep two custom jobs of one suite apart), `phrasing` (keep only variants whose spec
-`phrasing` is listed, e.g. [train]). Variants must be built
+`phrasing` is listed, e.g. [train]). Optional `instruction_schedule` (T043, bench/ours/schedule.py):
+{first, then, on: grasp, object[, hold_steps]} switches the sentence once, when `object` is grasped; it goes
+into the run identity and bench_version (/switch), so runs without it keep their identity. Variants must be built
 (`sc-variants build`). One unit = one variant; episodes run to max_steps with multi-goal tracking.
 """
 
@@ -109,7 +111,17 @@ class OursAdapter(BenchmarkAdapter):
     name = "ours"
     key_field = "condition"
     # variants_dir / name / phrasing: condition custom (T020 user variants)
-    job_keys = frozenset({"instr_set", "variants", "include_infeasible", "variants_dir", "name", "phrasing"})
+    job_keys = frozenset(
+        {
+            "instr_set",
+            "variants",
+            "include_infeasible",
+            "variants_dir",
+            "name",
+            "phrasing",
+            "instruction_schedule",
+        }
+    )
 
     def catalog_for_job(self, suite: str, job: dict[str, Any]) -> list[dict[str, Any]]:
         """catalog(suite), with the `custom` entry read from the job's own `variants_dir` when it has one."""
@@ -204,6 +216,16 @@ class OursAdapter(BenchmarkAdapter):
 
         args = self.run_args(job, ctx)
         jid = self.job_id(job)
+        sched = None
+        if job.get("instruction_schedule"):
+            from bench.ours.schedule import InstructionSchedule
+
+            if args.condition != "custom":
+                raise SystemExit(f"{jid}: instruction_schedule needs condition: custom")
+            try:
+                sched = InstructionSchedule.from_dict(job["instruction_schedule"]).to_dict()
+            except ValueError as e:
+                raise SystemExit(f"{jid}: {e}") from e
         jdir = ctx.job_dir(jid)
         _suite, tasks, k_by_task = run_eval.suite_tasks(args)
         max_steps = run_eval.default_max_steps(args)
@@ -243,6 +265,7 @@ class OursAdapter(BenchmarkAdapter):
                     "est_steps": pending * per_ep,
                     "dual": dual,
                     "custom": custom,
+                    **({"instruction_schedule": sched} if sched else {}),
                 }
             )
         return JobPlan(
@@ -251,7 +274,7 @@ class OursAdapter(BenchmarkAdapter):
             n_episodes=sum(u["n_episodes"] for u in units),
             n_pending=sum(u["n_pending"] for u in units),
             est_steps=sum(u["est_steps"] for u in units),
-            info={"args": args, "k_by_task": k_by_task, "max_steps": max_steps},
+            info={"args": args, "k_by_task": k_by_task, "max_steps": max_steps, "schedule": sched},
         )
 
     def prepare(self, job: dict[str, Any], plan: JobPlan, ctx: Context, hello: dict[str, Any]) -> None:
@@ -268,11 +291,18 @@ class OursAdapter(BenchmarkAdapter):
         nostate = hello.get("state_in_prompt") is False
         if nostate:  # only when off: identity / bench_version of state-in-prompt runs unchanged
             extra["state_in_prompt"] = "off"
+        sched = plan.info.get("schedule")
+        if sched:  # only with a schedule: identity / bench_version of plain runs unchanged
+            extra["instruction_schedule"] = sched
         spec = run_eval.prepare_run(args, ex["exec_mode"], ex["gpu"], identity_extra=extra)
         spec.out.mkdir(parents=True, exist_ok=True)
         meta_path = spec.out / "run_meta.json"
         prev = json.loads(meta_path.read_text()) if meta_path.exists() else None
-        bv = bench_version(args.instr_set, ctx.backend) + ("/nostate" if nostate else "")
+        bv = (
+            bench_version(args.instr_set, ctx.backend)
+            + ("/nostate" if nostate else "")
+            + ("/switch" if sched else "")
+        )
         meta = run_eval.run_meta(
             spec,
             hello.get("inference"),

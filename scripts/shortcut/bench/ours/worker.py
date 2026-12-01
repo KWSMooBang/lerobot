@@ -9,6 +9,7 @@ in torch), so the server sees exactly what run_eval.py's in-process policy sees.
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 import time
 from collections import deque
@@ -41,6 +42,7 @@ from bench.core.records import (  # noqa: E402
     standard_fields,
 )
 from bench.core.worker import run_worker  # noqa: E402
+from bench.ours.schedule import GraspSwitch, InstructionSchedule  # noqa: E402
 from lerobot.processor.env_processor import LiberoProcessorStep  # noqa: E402
 from lerobot.utils.constants import OBS_STATE  # noqa: E402
 
@@ -130,12 +132,29 @@ def run_episode_remote(
     probe_cls: Any,
     orig_goal: Any = None,
     track: dict[str, Any] | None = None,
+    sched: InstructionSchedule | None = None,
 ) -> dict[str, Any]:
-    """run_eval.run_episode with the policy behind the server (reset → chunks of n_action_steps)."""
+    """run_eval.run_episode with the policy behind the server (reset → chunks of n_action_steps).
+
+    sched (T043, opt-in): start with sched.first (v.instruction must already be it); when sched.object has been
+    held for sched.hold_steps steps, drop the rest of the chunk and call the policy at once with sched.then
+    (kept to the end). The result then carries instr_switch (GraspSwitch.info + index of the first call with
+    the new sentence, dropped actions) and instr_calls (call index, env step, sentence of every policy call).
+    Without sched nothing changes."""
     eid = f"{unit['unit_id']}/{v.variant}/i{init_idx}"
     rel = video_relpath(unit["suite"], unit["task_id"], v.condition, v.variant, init_idx, unit["repeat_idx"])
     # record_key / record_meta are only used by a --record-activations server: <job_id>/<video rel>.npz
     record_meta = {"job_id": unit["job_id"], "rel": rel, "variant": v.variant, "init_idx": init_idx}
+    if sched is not None:
+        if v.instruction != sched.first:
+            raise ValueError(
+                f"{eid}: variant instruction {v.instruction!r} != schedule first {sched.first!r}"
+            )
+        if unit["requires_step"]:
+            raise ValueError(
+                "instruction_schedule needs a chunk policy (the server holds step policies' queues)"
+            )
+        record_meta["instruction_schedule"] = sched.to_dict()
     client.reset(eid, ep_seed, v.instruction, record_key=f"{unit['job_id']}/{rel}", record_meta=record_meta)
     ep = EpisodeStepper(
         env, v, init_idx, ep_seed, unit["max_steps"], new_goal, record_video, unit["run"]["tag"], probe_cls,
@@ -150,15 +169,34 @@ def run_episode_remote(
     t_policy = 0.0
     done = ep.done
     step = unit["requires_step"]
+    instr = v.instruction
+    switch = GraspSwitch(sched) if sched is not None else None
+    calls: list[dict[str, Any]] = []
+    dropped = 0
     while not done:
         if not queue:
+            if switch is not None:
+                calls.append({"call": len(calls), "t": ep.t, "instruction": instr})
             tic = time.perf_counter()
-            queue.extend(client.infer(eid, wire_obs(obs), v.instruction, step=step))
+            queue.extend(client.infer(eid, wire_obs(obs), instr, step=step))
             t_policy += time.perf_counter() - tic
         done = ep.step(queue.popleft())
         obs = ep.obs
+        if switch is not None and switch.update(ep.grasped[-1], ep.t):
+            assert sched is not None
+            dropped = len(queue)
+            queue.clear()  # the next loop pass calls the policy at once with the new sentence
+            instr = sched.then
+            ep.v = dataclasses.replace(ep.v, instruction=instr)  # video header shows the sentence in use
     activations = client.end(eid)
     res = ep.result(t_policy)
+    if switch is not None:
+        info = switch.info()
+        st = switch.switch_step
+        info["call"] = next((c["call"] for c in calls if st is not None and c["t"] >= st), None)
+        info["dropped_actions"] = dropped
+        res["instr_switch"] = info
+        res["instr_calls"] = calls
     if activations:  # only with a recording server
         res["activations"] = activations
     return res
@@ -183,9 +221,13 @@ def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
     if unit["episodes"] > n_init:
         raise ValueError(f"task {task_id} has only {n_init} init states")
     cap = unit["video_cap"]
+    sd = unit.get("instruction_schedule")
+    sched = InstructionSchedule.from_dict(sd) if sd else None
     written = 0
     for vd in unit["variants"]:
         v = Variant(**vd)
+        if sched is not None:  # the episode starts with the schedule's first sentence (recorded as given)
+            v = dataclasses.replace(v, instruction=sched.first)
         orig_goal = track = None
         if v.condition == "custom":
             from variants.runtime import goals_for
@@ -200,7 +242,18 @@ def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
             rec_video = cap is None or init_idx < cap
             t0 = time.time()
             res = run_episode_remote(
-                client, env, v, init_idx, ep_seed, unit, new_goal, rec_video, probe_cls, orig_goal, track
+                client,
+                env,
+                v,
+                init_idx,
+                ep_seed,
+                unit,
+                new_goal,
+                rec_video,
+                probe_cls,
+                orig_goal,
+                track,
+                sched,
             )
             rel = video_relpath(unit["suite"], task_id, v.condition, v.variant, init_idx, rep)
             steps_file, video_file = save_episode(out, rel, res, rec_video)
@@ -233,6 +286,9 @@ def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
                     seed=ep_seed,
                 )
             )
+            if sched is not None:
+                rec["instruction_schedule"] = sched.to_dict()
+                rec["instruction_variant"] = vd["instruction"]  # the variant's own sentence (C)
             rec["policy_server_ms"] = round(client.server_ms, 1)
             client.server_ms = 0.0
             append_jsonl(ep_path, rec)

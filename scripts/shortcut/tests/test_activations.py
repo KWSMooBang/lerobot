@@ -436,3 +436,15 @@ def test_fixed_mirror_never_writes_the_original(tmp_path: Path) -> None:
     r = sh(v / "libero_pro_src" / "libero" / "x")
     assert r.returncode != 0 and "refusing" in r.stderr
     assert _snapshot(v) == before
+
+
+def test_prompt_and_segments_follow_a_mid_episode_switch(tmp_path: Path) -> None:
+    """T043: the sentence changes between calls → per-call prompt text and task token counts follow it."""
+    eng = make_engine(tmp_path)
+    eng.reset("e", 7, "put the bowl on the plate", record_key="k")
+    texts = ["put the bowl on the plate", "put the bowl on the plate", "put it on the stove"]
+    for k, text in enumerate(texts):
+        eng.infer_one("e", obs(k), text, False)
+    d = np.load(eng.end("e"))
+    assert [p.split("Task: ")[1].split(",")[0] for p in d["prompt"]] == texts
+    assert list(d["seg_ntok"][:, 3]) == [len(t) for t in texts]

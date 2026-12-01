@@ -17,6 +17,8 @@ VLM / SigLIP layers):
   exp_vec    (C, n, len(VEC_LAYERS), D_exp) f16  expert hidden state, mean over the action tokens
   vlm_vec    (C, len(VEC_LAYERS), 4, D_vlm) f32  VLM hidden state, mean over agentview / wrist / task / state
   seg_ntok   (C, S)          number of keys per input type
+  prompt     (C,) str        the language prompt of the call as the model saw it (decoded tokens, no pad;
+                             T043: the sentence may change mid-episode, seg_ntok follows it)
   t          (C,)            env step of each call (= call index × n_action_steps; chunk clients)
   meta       json string     episode id, record key, seed, instruction(s), client meta, policy / layer info
 
@@ -288,8 +290,10 @@ class ActivationRecorder:
         for c in range(min(self.n_img, 2)):
             seg[:, c * IMG_TOKENS : (c + 1) * IMG_TOKENS] = c
         self._bad: dict[int, str] = {}
+        self._prompts: list[str] = []
         for b in range(n_rows):
             ids = tokens[b][masks[b]].tolist()
+            self._prompts.append(self.tok.decode(ids[1:] if ids and ids[0] == self.tok.bos_token_id else ids))
             pos = torch.nonzero(masks[b].cpu()).flatten() + n_img_keys
             try:  # e.g. a prompt cut at tokenizer_max_length before ';\nAction': skip this row's record only
                 seg[b, pos] = torch.tensor(lang_segments(self.tok, ids))
@@ -333,6 +337,7 @@ class ActivationRecorder:
                 k: v[b].copy() for k, v in out.items()
             }  # copy: a row view would pin the whole batch buffer
             row["seg_ntok"] = self._ntok[b].astype(np.int32)
+            row["prompt"] = np.asarray(self._prompts[b])
             row["act_pred"] = np.array(actions[b], np.float32)
             row["call"] = np.asarray(call, np.int32)
             self.buffers.setdefault(key, []).append(row)
