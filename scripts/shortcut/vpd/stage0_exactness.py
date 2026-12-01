@@ -108,22 +108,6 @@ def main() -> None:
         checks[name] = {"bit_exact": bool(torch.equal(got, want)), "max_abs": float((got - want).abs().max())}
         print(f"[stage0] {name}: {checks[name]}", flush=True)
 
-    # diagnostics (not exactness of the wrapper): is the original model itself repeatable here, and does an
-    # install → uninstall round trip leave it unchanged?
-    diag: dict[str, dict] = {}
-    for i in range(2):
-        v = training_forward_velocity()
-        diag[f"ref_repeat_{i}"] = {"bit_exact": bool(torch.equal(v, v_ref)), "max_abs": float((v - v_ref).abs().max())}
-    tmp = pv.install(model, pv.module_specs(layers), lambda sp, di, do: pv.default_c(sp.kind, di, do))
-    pv.uninstall(model, tmp)
-    del tmp
-    v = training_forward_velocity()
-    diag["after_uninstall"] = {"bit_exact": bool(torch.equal(v, v_ref)), "max_abs": float((v - v_ref).abs().max())}
-    res["diagnostics"] = diag
-    print(f"[stage0] diagnostics: {diag}", flush=True)
-    for p in model.parameters():
-        p.requires_grad_(True)  # undo the round trip's freeze so install below sees the same state as before
-
     wrappers = pv.install(model, pv.module_specs(layers), lambda sp, di, do: pv.default_c(sp.kind, di, do))
     res["C"] = {n: w.C for n, w in wrappers.items()}
 
@@ -174,6 +158,14 @@ def main() -> None:
     res["warmup"] = warm
     print(f"[stage0] warmup {args.warmup_config}: faith {warm['before']['faith']:.3e} → {warm['after']['faith']:.3e}, "
           f"D_unmasked {warm['before']['D_unmasked']:.3e} → {warm['after']['D_unmasked']:.3e}", flush=True)
+    # diagnostic (after all checks, so it cannot touch them): is the original model repeatable here, and does
+    # putting back plain nn.Linear holding a *copy* of the weights change the output?
+    diag = {}
+    pv.uninstall(model, wrappers)
+    v = training_forward_velocity()
+    diag["after_uninstall_copy"] = {"bit_exact": bool(torch.equal(v, v_ref)), "max_abs": float((v - v_ref).abs().max())}
+    res["diagnostics"] = diag
+    print(f"[stage0] diagnostics: {diag}", flush=True)
     res["checks"] = checks
     res["all_bit_exact"] = all(c["bit_exact"] for c in checks.values())
     res["time_s"] = T
