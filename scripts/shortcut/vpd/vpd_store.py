@@ -3,8 +3,8 @@
 Per observation (fixed flow noise ε and time t, see PREREG addendum B) the store keeps what every masked forward
 from layer `start` needs, so training never runs the vision tower or the 968-token prefix again:
 
-    suffix  [50, 1024] bf16     expert hidden state at the input of layer `start`
-    adarms  [1024] bf16         adaRMS condition (time embedding)
+    suffix  [50, 1024] f32      expert hidden state at the input of layer `start` (model dtype in info.json)
+    adarms  [1024] f32          adaRMS condition (time embedding; model dtype in info.json)
     kv      [nL, 2, P, 256] bf16  VLM keys (post-RoPE) / values of layers start..17 over the valid prefix tokens
                                  (agentview 256, wrist 256, prompt tokens; the empty camera and text padding dropped),
                                  zero-padded to P = 712
@@ -83,8 +83,8 @@ class StoreWriter:
             return np.lib.format.open_memmap(root / f"{name}.npy", "w+", dt, shape)
 
         self.kv = mm("kv", np.uint16, (n, n_layers, 2, P_MAX, hd))
-        self.suffix = mm("suffix", np.uint16, (n, chunk, d_ae))
-        self.adarms = mm("adarms", np.uint16, (n, d_ae))
+        self.suffix = mm("suffix", np.float32, (n, chunk, d_ae))  # f32 holds bf16 or f32 exactly; dtype in info
+        self.adarms = mm("adarms", np.float32, (n, d_ae))
         self.nvalid = mm("nvalid", np.int16, (n,))
         self.seg = mm("seg", np.int8, (n, P_MAX))
         self.vref = mm("vref", np.float32, (n, chunk, adim))
@@ -97,8 +97,10 @@ class StoreWriter:
         kv = torch.stack([torch.stack([ec.kv[L][0][:, 0], ec.kv[L][1][:, 0]], 1) for L in sorted(ec.kv)], 1)  # B,nL,2,P,hd
         self.kv[rows, :, :, :P] = _u16(kv)
         self.kv[rows, :, :, P:] = 0
-        self.suffix[rows] = _u16(ec.suffix)
-        self.adarms[rows] = _u16(ec.adarms)
+        self.suffix[rows] = ec.suffix.float().cpu().numpy()
+        self.adarms[rows] = ec.adarms.float().cpu().numpy()
+        self.info["suffix_dtype"] = str(ec.suffix.dtype).removeprefix("torch.")
+        self.info["adarms_dtype"] = str(ec.adarms.dtype).removeprefix("torch.")
         self.nvalid[rows] = nvalid.cpu().numpy().astype(np.int16)
         s = np.full((B, P_MAX), PAD_SEG, np.int8)
         s[:, : seg.shape[1]] = seg
@@ -159,6 +161,9 @@ class Store:
         att4d = prepare_attention_masks_4d(att2d).to(torch.float32)
         pos = nv[:, None] + torch.arange(S, device=device)[None]
         return pv.ExpertCache(
-            self.start, _bf16(hb["suffix"], device), _bf16(hb["adarms"], device), kvd, att4d, pos,
+            self.start,
+            torch.from_numpy(hb["suffix"]).to(device, getattr(torch, self.info["suffix_dtype"])),
+            torch.from_numpy(hb["adarms"]).to(device, getattr(torch, self.info["adarms_dtype"])),
+            kvd, att4d, pos,
             {"ae": torch.ones(B, S, dtype=torch.bool, device=device)}, seg=torch.from_numpy(hb["seg"].astype(np.int64)).to(device),
         )
