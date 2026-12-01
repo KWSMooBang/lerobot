@@ -105,6 +105,20 @@ recorded values match the earlier replay extraction (`attn_extract.py`) with r �
 Not in `step` exec mode; batched mode drops the padding rows. Tests: `tests/test_activations.py` (CPU, tiny pi0-shaped
 model).
 
+## openpi backend (T042)
+
+`sc-bench --policy-backend openpi --ckpt <id> --openpi-src <clone> --openpi-ckpt <dir> [--openpi-venv, --openpi-data-home]`
+runs a checkpoint with **openpi's own code** (JAX): the coordinator starts `<venv>/bin/python <clone>/scripts/serve_policy.py
+--port P policy:checkpoint --policy.config pi05_libero --policy.dir <dir>` per GPU (`core/openpi_server.py`,
+`XLA_PYTHON_CLIENT_PREALLOCATE=false`), and the ours workers talk to it with the clone's `openpi_client`
+(`ours/openpi_client.py`), building each request exactly as openpi's `examples/libero/main.py`: 180° rotation +
+`resize_with_pad` 224, state = eef pos + `_quat2axisangle` + gripper qpos, prompt = instruction, a new chunk every
+`--openpi-replan-steps` (5) actions, render `--openpi-render` (256). The 10 settle steps (`[0]*6+[-1]`) are LiberoEnv's
+own. Env side (BDDLs, inits, seeds, goal tracking, step records, videos) is unchanged. `bench_meta.json → hello.openpi`
+holds commit, versions, config, checkpoint and client settings; job identities get `via: openpi_server`,
+`exec_mode: openpi`. Not supported: `--record-activations`, `--device cpu`, step mode. Test (CPU, the reference is
+main.py's own lines cut out with `ast`): `tests/test_openpi_client.py`.
+
 ## Layout
 
 | path                        | what                                                                                                                                     |

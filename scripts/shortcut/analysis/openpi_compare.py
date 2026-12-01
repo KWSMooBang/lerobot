@@ -138,15 +138,17 @@ def main() -> None:
     T = {m: load_eps(runs[m][1] / "jobs" / JOB_T) for m in MODELS}
     keys = sorted(J["pi05lib"])
     assert keys == sorted(J["openpi"]) == sorted(E["openpi"]), "episode sets differ"
-    # same scenes: variant files and init states are the same ones
-    same_scene = all(
-        E["pi05lib"][k]["variant_meta"].get("variant_key")
-        == E["openpi"][k]["variant_meta"].get("variant_key")
-        and E["pi05lib"][k]["instruction"] == E["openpi"][k]["instruction"]
-        for k in keys
-    )
+
+    # same scenes: variant_key prefix (bddl + init hash; newer code appends /goals-<hash>), goals, instruction, seed.
+    # bddl / init_states paths differ only because the variant files were copied to _raw/variants.
+    def scene(e: dict[str, Any]) -> tuple:
+        m = e["variant_meta"]
+        vk = "/".join(str(m.get("variant_key")).split("/")[:2])
+        return (vk, json.dumps(m.get("goal")), json.dumps(m.get("track_goals")), e["instruction"], e["seed"])
+
+    same_scene = all(scene(E["pi05lib"][k]) == scene(E["openpi"][k]) for k in keys)
     cands = sorted({k[0] for k in keys})
-    res: dict[str, Any] = {"same_variant_key_and_instruction": same_scene}
+    res: dict[str, Any] = {"same_scene_goals_instruction_seed": same_scene}
 
     # ---- train10
     tr_rows: list[list[Any]] = []
@@ -363,8 +365,8 @@ def figures(
             bottom += v
     ax.set_xticks(x, [r["cand"] for r in per], rotation=0, fontsize=8)
     ax.set_ylabel("에피소드 수 /10" if False else "episodes /10")
-    ax.set_title("cand31 outcome per candidate: left bar = pi05lib, right bar (hatched) = openpi pi05_libero")
-    ax.legend(ncols=3, frameon=False, loc="upper left", bbox_to_anchor=(0, 1.12))
+    ax.set_title("cand31 outcome per candidate: left bar = pi05lib, right bar (hatched) = openpi pi05_libero", pad=24)
+    ax.legend(ncols=3, frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0))
     ax.set_ylim(0, 10.5)
     fig.tight_layout()
     fig.savefig(out / "figures" / "fig1_outcomes_per_candidate.png", dpi=150)
