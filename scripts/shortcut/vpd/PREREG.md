@@ -209,3 +209,7 @@ checkpoint, all six eval stores pooled (and per set):
   each < 1/3 of it; otherwise **absent** if the run passed the convergence call, else **unconverged**.
 Note: VPD's forward is a training-style forward at one (x_t, t); T038 averaged the 10 inference denoising steps.
 The H3 share is recomputed here on our forwards, so the comparison is internal.
+- Anchor static-score operationalisation (fixed before any stage-2 result, in `anchor.py`): a q-subcomponent's
+  query contribution is (x·V_c)·U_c, so its effect on H3's instruction-vs-other logit is (x·V_c)·static_c. The
+  verdict uses eff_c = static_c × mean activation (x·V_c over observations and action positions), percentile among
+  alive q-subcomponents ≥ 90; static_c and |static_c| percentiles are reported too.
