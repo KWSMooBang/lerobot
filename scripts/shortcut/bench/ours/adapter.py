@@ -265,11 +265,14 @@ class OursAdapter(BenchmarkAdapter):
         args.n_action_steps = int(hello["n_action_steps"])
         ex = hello["exec"]
         extra = {**{k: ex[k] for k in ("exec_mode", "gpu", "torch", "cuda")}, "via": "policy_server"}
+        nostate = hello.get("state_in_prompt") is False
+        if nostate:  # only when off: identity / bench_version of state-in-prompt runs unchanged
+            extra["state_in_prompt"] = "off"
         spec = run_eval.prepare_run(args, ex["exec_mode"], ex["gpu"], identity_extra=extra)
         spec.out.mkdir(parents=True, exist_ok=True)
         meta_path = spec.out / "run_meta.json"
         prev = json.loads(meta_path.read_text()) if meta_path.exists() else None
-        bv = bench_version(args.instr_set, ctx.backend)
+        bv = bench_version(args.instr_set, ctx.backend) + ("/nostate" if nostate else "")
         meta = run_eval.run_meta(
             spec,
             hello.get("inference"),

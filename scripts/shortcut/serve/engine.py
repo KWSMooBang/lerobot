@@ -105,6 +105,25 @@ def auto_libero_adapter(ckpt: str) -> str | None:
     return POLICY_CKPT[ptype] if ptype in POLICY_CKPT and needs_libero_adapter(ckpt) else None
 
 
+STATE_PROMPT_STEP = "Pi05PrepareStateTokenizerProcessorStep"
+
+
+def set_state_in_prompt(pre: Any, on: bool) -> bool | None:
+    """pi05: the discretized state is only in the prompt ('Task: <t>, State: <ints>;\\nAction: '). off sets the
+    preprocessor step's include_state_in_prompt=False (prompt 'Task: <t>;\\nAction: ', T041); on leaves the
+    checkpoint's pipeline untouched. Returns the value in effect (None: the policy has no such step; off is
+    then an error)."""
+    steps = [s for s in getattr(pre, "steps", ()) if type(s).__name__ == STATE_PROMPT_STEP]
+    if not steps:
+        if not on:
+            raise SystemExit(f"--state-in-prompt off: the policy preprocessor has no {STATE_PROMPT_STEP}")
+        return None
+    if not on:
+        for s in steps:
+            s.include_state_in_prompt = False
+    return all(bool(s.include_state_in_prompt) for s in steps)
+
+
 def stateful_reason(policy: Any, pre: Any) -> str | None:
     cfg = policy.config
     if int(getattr(cfg, "n_obs_steps", 1) or 1) > 1:

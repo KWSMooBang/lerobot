@@ -171,6 +171,8 @@ class ServerProc:
         ]  # fmt: skip
         if args.device == "cpu":
             env["CUDA_VISIBLE_DEVICES"] = ""
+        if args.state_in_prompt != "on":
+            cmd += ["--state-in-prompt", args.state_in_prompt]
         rec = record_dir(args, ctx.run_dir)
         if rec is not None:
             cmd += ["--record-activations", str(rec)]
@@ -368,6 +370,8 @@ def bench_identity(
         "n_action_steps": args.n_action_steps,
         "backend": ctx.backend,
     }
+    if args.state_in_prompt != "on":  # absent = on: identity of every earlier run unchanged
+        ident["state_in_prompt"] = args.state_in_prompt
     if hello is not None:
         ident.update({k: hello["exec"][k] for k in ("exec_mode", "gpu", "torch", "cuda")})
     return ident
@@ -503,6 +507,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="policy server records per-call activations (pi0 family), one npz per episode; "
         "no value / auto = <run_dir>/activations (serve/activations.py)",
+    )
+    ap.add_argument(
+        "--state-in-prompt",
+        choices=("on", "off"),
+        default="on",
+        help="pi05: off = prompt 'Task: <t>;\\nAction: ' without the state ints (T041); recorded in the "
+        "bench identity, run_meta and bench_version (/nostate)",
     )
     ap.add_argument("--no-gpu-lock", action="store_true")
     ap.add_argument(

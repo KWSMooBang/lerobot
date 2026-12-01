@@ -61,14 +61,18 @@ def safe_key(key: str) -> str:
 
 
 def lang_segments(tok: Any, ids: list[int]) -> list[int]:
-    """Segment id per non-pad language token of pi05's prompt 'Task: <task>, State: <nums>;\\nAction: '."""
+    """Segment id per non-pad language token of pi05's prompt 'Task: <task>, State: <nums>;\\nAction: '
+    (or 'Task: <task>;\\nAction: ' with the state left out: no state tokens, T041)."""
     seg = []
     body = ids[1:] if ids and ids[0] == tok.bos_token_id else ids
     text = tok.decode(body)
     a = text.index("Task: ") + len("Task: ")
-    b = text.index(", State: ")
-    c = b + len(", State: ")
     d = text.index(";\nAction")
+    b = text.find(", State: ", a, d)
+    if b < 0:
+        b = c = d
+    else:
+        c = b + len(", State: ")
     enc = tok(text, add_special_tokens=False, return_offsets_mapping=True)
     if enc["input_ids"] != body:
         raise ValueError(f"re-tokenized prompt differs from the batch tokens: {text!r}")

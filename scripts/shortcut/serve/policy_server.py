@@ -233,7 +233,7 @@ def resolve_ckpt(args: argparse.Namespace) -> dict[str, Any]:
 def build_engine(args: argparse.Namespace) -> Any:
     import torch
     from common import exec_identity
-    from engine import Engine, load_any, load_mock
+    from engine import Engine, load_any, load_mock, set_state_in_prompt
 
     row = resolve_ckpt(args)
     device = "cpu" if args.backend == "mock" else args.device
@@ -241,6 +241,7 @@ def build_engine(args: argparse.Namespace) -> Any:
         loaded = load_mock(row["path_or_hub"], args.n_action_steps)
     else:
         loaded = load_any(row["path_or_hub"], row["adapter"], args.suite, args.n_action_steps, device)
+    state_in_prompt = set_state_in_prompt(loaded.pre, args.state_in_prompt == "on")
     gpu = torch.cuda.get_device_name(0) if device.startswith("cuda") and torch.cuda.is_available() else "cpu"
     image_map = dict(kv.split("=", 1) for kv in args.image_map.split(",")) if args.image_map else None
     info = {
@@ -250,6 +251,7 @@ def build_engine(args: argparse.Namespace) -> Any:
         "registry_row": {k: v for k, v in row.items() if k not in ("adapter", "registered")},
         "libero_adapter": row["adapter"],
         "backend": args.backend,
+        "state_in_prompt": state_in_prompt,  # None = policy has no state-in-prompt step
         "server": {
             "pid": os.getpid(),
             "device": device,
@@ -321,6 +323,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="DIR",
         help="record per-call activations (pi0 family), one npz per episode under DIR (opt-in)",
+    )
+    ap.add_argument(
+        "--state-in-prompt",
+        choices=("on", "off"),
+        default="on",
+        help="pi05: off drops 'State: <ints>' from the prompt (include_state_in_prompt=False; T041)",
     )
     ap.add_argument("--check", action="store_true", help="load + one blank-obs inference, print, exit")
     return ap

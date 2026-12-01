@@ -233,6 +233,15 @@ def test_lang_segments_follow_prompt() -> None:
     assert set(body) == {3, 4, 5}
 
 
+def test_lang_segments_without_state() -> None:
+    """--state-in-prompt off (T041): 'Task: <t>;\\nAction: ' → task tokens, no state segment."""
+    tok = CharTok()
+    text = "Task: pick it;\nAction: "
+    body = A.lang_segments(tok, [1, *tok(text)["input_ids"]])[1:]
+    assert "".join(c for c, s in zip(text, body, strict=True) if s == 3) == "pick it"
+    assert set(body) == {3, 5}
+
+
 def test_recording_keeps_actions_and_writes_npz(tmp_path: Path) -> None:
     ref, none_path = run(make_engine(None), "e", 3)
     assert none_path is None
