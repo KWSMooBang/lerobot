@@ -184,3 +184,13 @@ Goodfire VPD (nano 참조 구현, MIT) 를 lerobot π0.5 에 연결. 분해 대�
 코드 exp/sc-nostate c4b14a11 (WIP, push 됨): sc-bench · policy_server 에 `--state-in-prompt {on,off}` (off = pi05 단계 include_state_in_prompt=False → "Task: …;\nAction: ", bench_version /nostate). 테스트 17 통과 + 느린 실체크포인트 테스트 통과 (on = 원래와 action bit 일치, off = 문장 정확).
 - smoke-state 4 ep (g01/g13 × init 0–1, activation 기록) 만 실행, 0.05 GPU-h. state 없음 smoke · 본 run 없음. 출력 /outputs/VLA-shortcut-exps/smoke/T041/.
 **판단**: discard (사람 결정으로 중지). openpi 공식 pi05_libero 는 원래 state 를 안 받고 문장도 "{지시문}\n" 이라, lerobot 체크포인트에서 문장만 바꾸면 형식 변화가 섞임 → T042 (openpi 체크포인트, openpi 평가 설정) 로 대체. `--state-in-prompt` 옵션은 브랜치에 남겨 둠 (state 숫자 고정 대조 등에 재사용 가능).
+
+## T042 openpi 공식 pi05_libero 로 Goal 조합 (VGI-102 RTX 4090 GPU 1, 2026-12-01)
+openpi 215abfb 의 JAX 서버 + `gs://openpi-assets/checkpoints/pi05_libero` (state 안 받음, 문장 = 지시문만). 정책 입출력은 openpi examples/libero/main.py 그대로 (렌더 256, 180° 회전, resize_with_pad 224, replan 5; CPU 테스트로 main.py 와 배열 bit 일치). 장면 · init · 300 step · 판정기는 원래 battery 그대로 (310개 BDDL/init/목표/seed 일치 확인). 코드 exp/sc-openpi fb817932 (`sc-bench --policy-backend openpi`).
+- results.tsv: `bench-openpi05lib-train10 … ours-goal-custom-train10:n=100;sr_orig=0.910;sr_new=0.910`, `bench-openpi05lib-cand31 … ours-goal-custom-cand31:n=310;sr_orig=0.500;sr_new=0.171`.
+- train10: openpi 91/100 vs pi05lib 97/100 (init 짝 McNemar p=0.07). openpi 보고치 98% 보다 낮음. 실패 9개 중 8개는 아무것도 못 잡고 멈춤 (서랍 · 캐비닛 · 접시 task 1/3/4/6). 장면 차이 (우리 MuJoCo 3.8.1 + hf-libero + render fix vs openpi MuJoCo 3.2.3 + 원본 LIBERO) 추정, 미확인. 명세의 "98% 에서 크게 낮으면 멈춤" 은 L2 가 파이프라인 고장이 아니라고 보고 통과시킴.
+- cand31 new/trained/nothing: openpi 53/219/38, pi05lib 60/208/42 (new McNemar p=0.30). 76/310 결과가 바뀌지만 양방향이라 합계는 비슷.
+- 바뀐 후보: g10 cream cheese on stove new 9→2 (치즈를 그릇에 넣고 그릇을 스토브로, p=0.016), g27 nothing 9→task 7 9, g24/g25 → task 7 10/10, g26 new 5→2. 반대로 g14 wine bottle in bowl new 0→3, g08 5→8, g15 3→5. g03/g05 는 pi05lib 가운데 서랍 (task 1) → openpi 그릇을 위 서랍에 (task 4). 대신 수행 task 7 횟수 24→55.
+- 행동: 첫 grasp 시점 같음 (중앙값 50 vs 52), 처음 잡은 물체 같음 248/310. 차이는 서랍 손잡이 vs 그릇, 그리고 잡은 뒤 목적지.
+**판단**: keep — state 를 전혀 안 받는 openpi 공식 모델도 조합 후보에서 학습 task 로 대신하는 비율이 같음 (71% vs 67%) → 대체 (shortcut) 는 state 문장 탓이 아님. 후보별로는 크림치즈 → 그릇 (task 7) 쪽으로 더 끌림. 다만 모델 · 기계 (A100→4090) · chunk (10→5) · 렌더 (360→256) · noise 가 함께 바뀌어 state 효과만 분리되진 않음. 사용 0.61 GPU-h (상한 5), 디스크 /data0 openpi 29 GB (uv-cache 7.9 GB 삭제 가능). 출력 /outputs/VLA-shortcut-exps/experiments/libero_goal_composition/11_openpi/.
+next 후보: (1) openpi 원래 LIBERO 환경 (Python 3.8, MuJoCo 3.2.3) 에서 train10 → 98% 재현 여부로 장면 영향 확인; (2) state 효과만 보려면 같은 4090 · 같은 설정에서 pi05lib state 있음 vs State 숫자 고정 (문장 형식 유지, exp/sc-nostate 옵션 확장).
