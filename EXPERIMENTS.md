@@ -168,3 +168,10 @@ T038 과 같은 36 ep 를 prefix 만 재생해 지시문 token 마다 층 18 × 
 - **물체 단어는 자기 물체를 봄:** 호출 0 앞 카메라에서 lift (물체 patch 비율 ÷ 물체 면적 비율) 12.1 vs 기능어 5.5, 다른 물체 3.2; 자기 물체 > 기능어 94% (107 쌍), > 다른 물체 87% (99 쌍). 가장 잘 대응하는 칸 L4 H2, L3 H4, L8 H0. 예외는 큰 고정물 (cabinet, wine rack).
 - 실패 (n=6) 는 거의 차이 없음 (token 평균 이미지 몫 −2.6~+2.7 pp). 못 잡은 실패 3개는 L4 H2 앞 카메라 몫 −8~−13 pp 이나 호출 0 에서는 일관되지 않아 행동의 결과로 보임.
 **판단**: keep — 이해 담당은 지시문의 물체 단어를 화면의 해당 물체에 연결함 (grounding). 대체 trial 에서 지시가 무시되는 것은 단어 → 물체 연결 실패가 아니라 그 뒤 단계로 보임. 사용 0.14 GPU-h (상한 0.3), 디스크 2.3 GB + 그림 1.5 GB.
+
+## T040 VPD 를 π0.5 attention 에 연결 + smoke (VGI-102 RTX 4090 GPU 1, 2026-12-01)
+Goodfire VPD (nano 참조 구현, MIT) 를 lerobot π0.5 에 연결. 분해 대상 B = 동작 담당 L12–14 · L16 + 이해 담당 L3 · L4 · L8 의 q/k/v/o (28 행렬, C 총 36,096), A = 동작 담당 L16 만. 출력 차이 = flow-matching velocity MSE (target 분산으로 정규화). 코드 exp/sc-vpd 9df4f418, README /outputs/VLA-shortcut-exps/vpd/, PREREG scripts/shortcut/vpd/PREREG.md.
+- 0단계: CPU 에서 마스크 1 + Δ 출력이 원래와 bit 일치 5/5 (학습 forward, KV cache 추론 포함), 참조 구현 대비 단위 테스트 15 통과. GPU 학습 forward 의 차이 (max|dv| 0.03) 는 VPD 없이 파라미터를 고정만 해도 같게 생김 (lerobot 자체 경로) → 고정 target 대비 D = 0.
+- smoke: A batch 8 0.42 s/step (+ 데이터 대기 0.32 s), 12.1 GB; B batch 4 2.16 s/step, 18.1 GB (PPGD 가 44%). 논문 크기 CI (d2048×8) 는 B 에서 OOM → d1024×4.
+- 논문 중요도 계수 2e-4 는 CI 를 무너뜨림 (A · B 모두) → 계수 sweep 필요. 새 PGD 20 step: A 0.23, B 4.5 (미수렴). Δ-L2 warmup 400 step 은 B 에서 정체 (Adam eps) → 4k step.
+**판단**: keep (연결 검증 완료). 사용 0.37 GPU-h (상한 0.5). 추정: B 계수 sweep 5 × 5k step ≈ 16 GPU-h, B 50k ≈ 31 GPU-h, 100k ≈ 61 GPU-h. 본 학습은 사람 승인 대기.
