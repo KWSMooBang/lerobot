@@ -102,13 +102,30 @@ def main() -> None:
 
     layers = pv.parse_layers(pv.CONFIGS.get(args.config, args.config))
     start = min(layers["vlm"] + layers["ae"])
-    wrappers = pv.install(model, pv.module_specs(layers), lambda sp, di, do: pv.default_c(sp.kind, di, do))
-    res["C"] = {n: w.C for n, w in wrappers.items()}
     checks: dict[str, dict] = {}
 
     def record(name: str, got: torch.Tensor, want: torch.Tensor) -> None:
         checks[name] = {"bit_exact": bool(torch.equal(got, want)), "max_abs": float((got - want).abs().max())}
         print(f"[stage0] {name}: {checks[name]}", flush=True)
+
+    # diagnostics (not exactness of the wrapper): is the original model itself repeatable here, and does an
+    # install → uninstall round trip leave it unchanged?
+    diag: dict[str, dict] = {}
+    for i in range(2):
+        v = training_forward_velocity()
+        diag[f"ref_repeat_{i}"] = {"bit_exact": bool(torch.equal(v, v_ref)), "max_abs": float((v - v_ref).abs().max())}
+    tmp = pv.install(model, pv.module_specs(layers), lambda sp, di, do: pv.default_c(sp.kind, di, do))
+    pv.uninstall(model, tmp)
+    del tmp
+    v = training_forward_velocity()
+    diag["after_uninstall"] = {"bit_exact": bool(torch.equal(v, v_ref)), "max_abs": float((v - v_ref).abs().max())}
+    res["diagnostics"] = diag
+    print(f"[stage0] diagnostics: {diag}", flush=True)
+    for p in model.parameters():
+        p.requires_grad_(True)  # undo the round trip's freeze so install below sees the same state as before
+
+    wrappers = pv.install(model, pv.module_specs(layers), lambda sp, di, do: pv.default_c(sp.kind, di, do))
+    res["C"] = {n: w.C for n, w in wrappers.items()}
 
     record("forward_target", training_forward_velocity(), v_ref)
     t0 = time.time()
