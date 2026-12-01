@@ -264,7 +264,8 @@ class OursAdapter(BenchmarkAdapter):
         args.policy = hello["policy_type"]
         args.n_action_steps = int(hello["n_action_steps"])
         ex = hello["exec"]
-        extra = {**{k: ex[k] for k in ("exec_mode", "gpu", "torch", "cuda")}, "via": "policy_server"}
+        via = hello.get("via", "policy_server")  # T042: openpi_server
+        extra = {**{k: ex[k] for k in ("exec_mode", "gpu", "torch", "cuda")}, "via": via}
         spec = run_eval.prepare_run(args, ex["exec_mode"], ex["gpu"], identity_extra=extra)
         spec.out.mkdir(parents=True, exist_ok=True)
         meta_path = spec.out / "run_meta.json"

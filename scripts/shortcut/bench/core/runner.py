@@ -39,7 +39,7 @@ REPO = SHORTCUT.parents[1]
 if str(SHORTCUT) not in sys.path:
     sys.path.insert(0, str(SHORTCUT))
 
-from bench.core import registry  # noqa: E402
+from bench.core import openpi_server, registry  # noqa: E402
 from bench.core.adapters import Context, JobPlan, get_adapter  # noqa: E402
 from bench.core.battery import TimeModel, estimate_table, fmt_hours, load_battery  # noqa: E402
 from bench.core.validate import report as report_validation, validate_battery  # noqa: E402
@@ -368,6 +368,8 @@ def bench_identity(
         "n_action_steps": args.n_action_steps,
         "backend": ctx.backend,
     }
+    if getattr(args, "policy_backend", "lerobot") == "openpi":  # T042 (absent in lerobot-backend identities)
+        ident.update(policy_backend="openpi", openpi_config=args.openpi_config)
     if hello is not None:
         ident.update({k: hello["exec"][k] for k in ("exec_mode", "gpu", "torch", "cuda")})
     return ident
@@ -514,9 +516,49 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--backend", choices=("libero", "mock"), default="libero", help="mock = CPU fake env/policy (tests)"
     )
+    op = ap.add_argument_group("openpi backend (T042)")
+    op.add_argument(
+        "--policy-backend",
+        choices=("lerobot", "openpi"),
+        default="lerobot",
+        help="openpi = openpi's own scripts/serve_policy.py (JAX) + openpi_client in the workers "
+        "(bench/core/openpi_server.py, bench/ours/openpi_client.py); --ckpt is then only the id",
+    )
+    op.add_argument("--openpi-src", default=None, help="pinned openpi clone")
+    op.add_argument("--openpi-venv", default=None, help="openpi venv (default <openpi-src>/../venv)")
+    op.add_argument("--openpi-config", default="pi05_libero")
+    op.add_argument("--openpi-ckpt", default=None, help="checkpoint dir (local copy)")
+    op.add_argument("--openpi-ckpt-source", default="gs://openpi-assets/checkpoints/pi05_libero")
+    op.add_argument(
+        "--openpi-data-home", default=None, help="OPENPI_DATA_HOME (default <openpi-src>/../data)"
+    )
+    op.add_argument("--openpi-replan-steps", type=int, default=5, help="main.py replan_steps")
+    op.add_argument("--openpi-resize", type=int, default=224, help="main.py resize_size")
+    op.add_argument("--openpi-render", type=int, default=256, help="main.py LIBERO_ENV_RESOLUTION")
+    op.add_argument("--openpi-mem-fraction", type=float, default=None, help="XLA_PYTHON_CLIENT_MEM_FRACTION")
     for k, v in vars(TimeModel()).items():
         ap.add_argument(f"--est-{k.replace('_', '-')}", type=type(v), default=v)
     return ap
+
+
+def openpi_ckpt(args: argparse.Namespace) -> dict[str, Any]:
+    """--policy-backend openpi: no registry row; the checkpoint is openpi's, run by openpi's server."""
+    if args.backend != "libero" or args.device != "cuda" or args.record_activations:
+        raise SystemExit("--policy-backend openpi: libero backend on cuda only, no --record-activations")
+    if not args.openpi_src or not args.openpi_ckpt:
+        raise SystemExit("--policy-backend openpi needs --openpi-src and --openpi-ckpt")
+    src = Path(args.openpi_src).resolve()
+    args.openpi_src = str(src)
+    args.openpi_venv = str(Path(args.openpi_venv) if args.openpi_venv else src.parent / "venv")
+    args.openpi_data_home = str(Path(args.openpi_data_home) if args.openpi_data_home else src.parent / "data")
+    args.n_action_steps = args.openpi_replan_steps
+    return {
+        "ckpt_id": registry.safe_id(args.ckpt),
+        "path_or_hub": str(args.openpi_ckpt),
+        "adapter": None,
+        "policy_type": "pi05",
+        "notes": f"openpi {args.openpi_config} from {args.openpi_ckpt_source}",
+    }
 
 
 DEFAULT_N_ACTION_STEPS = 10  # pi05 LIBERO convention (T004); identity of every earlier bench run
@@ -586,7 +628,10 @@ def main(argv: list[str] | None = None) -> int:
     args.results_tsv = root / "results.tsv"
     gpus = (args.gpus or os.environ.get("CUDA_VISIBLE_DEVICES") or "0").split(",")
     args.gpus = ",".join(gpus)
-    if args.backend == "mock":
+    openpi = args.policy_backend == "openpi"
+    if openpi:
+        ckpt = openpi_ckpt(args)
+    elif args.backend == "mock":
         ckpt = {
             "ckpt_id": registry.safe_id(args.ckpt.split("/")[-1]),
             "path_or_hub": args.ckpt,
@@ -601,7 +646,8 @@ def main(argv: list[str] | None = None) -> int:
             from engine import auto_libero_adapter
 
             ckpt["adapter"] = auto_libero_adapter(ckpt["path_or_hub"])
-    args.n_action_steps = resolve_n_action_steps(args.n_action_steps, ckpt, args.backend)
+    if not openpi:
+        args.n_action_steps = resolve_n_action_steps(args.n_action_steps, ckpt, args.backend)
     battery = load_battery(args.battery)
     run_id = args.run_id or f"bench-{ckpt['ckpt_id']}-{battery['name']}"
     run_dir = root / "runs" / run_id
@@ -642,7 +688,11 @@ def main(argv: list[str] | None = None) -> int:
         for g in gpus:
             if args.backend != "mock" and args.device != "cpu":
                 locks.append(take_gpu_lock(g, uuids, not args.no_gpu_lock))
-            servers.append(ServerProc(g, args, ctx))
+            servers.append(
+                openpi_server.OpenpiServerProc(g, args, ctx) if openpi else ServerProc(g, args, ctx)
+            )
+        if openpi:  # Worker copies os.environ: the ours worker then uses OpenpiEpisodeClient
+            os.environ.update(openpi_server.worker_env(args))
         readies = {s.gpu: s.wait_ready() for s in servers}
         hellos = {g: r["hello"] for g, r in readies.items()}
         h0 = hellos[gpus[0]]

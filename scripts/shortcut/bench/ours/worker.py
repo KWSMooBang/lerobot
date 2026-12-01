@@ -9,6 +9,7 @@ in torch), so the server sees exactly what run_eval.py's in-process policy sees.
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from collections import deque
@@ -119,7 +120,7 @@ def _custom_suite(unit: dict[str, Any]) -> Any:
 
 
 def run_episode_remote(
-    client: PolicyClient,
+    client: PolicyClient | Any,
     env: Any,
     v: Variant,
     init_idx: int,
@@ -150,7 +151,8 @@ def run_episode_remote(
     while not done:
         if not queue:
             tic = time.perf_counter()
-            queue.extend(client.infer(eid, wire_obs(obs), v.instruction, step=step))
+            wire = client.obs_from_env(obs) if hasattr(client, "obs_from_env") else wire_obs(obs)
+            queue.extend(client.infer(eid, wire, v.instruction, step=step))
             t_policy += time.perf_counter() - tic
         done = ep.step(queue.popleft())
         obs = ep.obs
@@ -158,7 +160,7 @@ def run_episode_remote(
     return ep.result(t_policy)
 
 
-def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
+def run_unit(unit: dict[str, Any], client: PolicyClient | Any) -> int:
     probe_cls: Any = ContactProbe
     goal_cls: Any = GoalChecker
     if unit["backend"] == "mock":
@@ -236,4 +238,9 @@ def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
 
 
 if __name__ == "__main__":
-    run_worker(run_unit)
+    if os.environ.get("SC_POLICY_BACKEND") == "openpi":  # T042: openpi's server + client (openpi_client.py)
+        from bench.ours.openpi_client import OpenpiEpisodeClient
+
+        run_worker(run_unit, client_factory=OpenpiEpisodeClient.from_env)
+    else:
+        run_worker(run_unit)

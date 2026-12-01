@@ -23,12 +23,15 @@ RESULT_PREFIX = "@@result "
 
 
 def run_worker(
-    run_unit: Callable[[dict[str, Any], PolicyClient], int], orientation: str | None = None
+    run_unit: Callable[[dict[str, Any], Any], int],
+    orientation: str | None = None,
+    client_factory: Callable[[str], Any] | None = None,
 ) -> None:
+    """client_factory(url) replaces PolicyClient (T042 openpi backend: OpenpiEpisodeClient)."""
     proto = sys.stdout
     sys.stdout = sys.stderr  # library prints → log
     url = os.environ["SC_POLICY_URL"]
-    client: PolicyClient | None = None
+    client: Any = None
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -39,7 +42,11 @@ def run_worker(
         res: dict[str, Any] = {"unit_id": unit["unit_id"]}
         try:
             if client is None:
-                client = PolicyClient(url, orientation=orientation or ORIENT_UPRIGHT)
+                client = (
+                    client_factory(url)
+                    if client_factory is not None
+                    else PolicyClient(url, orientation=orientation or ORIENT_UPRIGHT)
+                )
             res.update(status="done", episodes=run_unit(unit, client))
         except Exception as e:
             traceback.print_exc()
