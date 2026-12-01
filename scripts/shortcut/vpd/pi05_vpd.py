@@ -126,7 +126,9 @@ class PiComponentLinear(nn.Module):
         self.C = C
         self.spec = spec
         self.in_features, self.out_features = d_in, d_out
-        self.register_buffer("W_target", linear.weight.detach().clone())
+        # the original weight tensor itself (no copy): target mode then multiplies by the very same tensor, which on
+        # GPU also keeps the cuBLAS kernel choice (it can depend on the pointer) and saves a copy of the weights
+        self.register_buffer("W_target", linear.weight.detach())
         bias = linear.bias
         self.register_buffer("bias", bias.detach().clone() if bias is not None else None)
         dev = linear.weight.device
