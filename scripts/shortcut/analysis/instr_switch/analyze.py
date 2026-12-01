@@ -15,6 +15,7 @@ import csv
 import importlib.util
 import json
 import sys
+import textwrap
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -214,7 +215,7 @@ def tables(rows: list[dict[str, Any]], out: Path) -> dict[str, Any]:
     num["per_group"] = gsum
 
     # phase table per candidate
-    md = ["| 후보 | C 문장 | A100 C→C | C→C | A→C | C→B | A→B | 읽기 |", "|---|---|---|---|---|---|---|---|"]
+    md = ["| 후보 | C 문장 | A100 C→C | C→C | A→C | C→B | A→B |", "|---|---|---|---|---|---|---|"]
     phase = {}
     for cand, (ctext, _obj, a_list, b_list, _o) in CANDS.items():
         cell = {}
@@ -237,7 +238,7 @@ def tables(rows: list[dict[str, Any]], out: Path) -> dict[str, Any]:
 
         md.append(f"| {cand} | {ctext} (A {','.join(map(str, a_list))} · B {','.join(map(str, b_list))}) | "
                   f"{fmt(cell['A100'], False)} | {fmt(cell['CC'], False)} | {fmt(cell['AC'], True)} | "
-                  f"{fmt(cell['CB'], True)} | {fmt(cell['AB'], True)} | {read_phase(cell)} |")  # fmt: skip
+                  f"{fmt(cell['CB'], True)} | {fmt(cell['AB'], True)} |")  # fmt: skip
     (tdir / "phase_table.md").write_text("\n".join(md) + "\n")
     num["phase"] = phase
 
@@ -297,36 +298,6 @@ def tables(rows: list[dict[str, Any]], out: Path) -> dict[str, Any]:
 DEST_KO = {2: "스토브", 3: "캐비닛 위", 5: "캐비닛 위", 9: "접시", 10: "선반"}
 
 
-def read_phase(cell: dict[str, list[tuple[str, int, int]]]) -> str:
-    """One-line reading of a candidate row (rates pooled over A / B choices)."""
-
-    def rate(g: str) -> float | None:
-        p = cell[g]
-        n = sum(x[2] for x in p)
-        return None if n == 0 else sum(x[1] for x in p) / n
-
-    cc, ac, cb, ab = rate("CC"), rate("AC"), rate("CB"), rate("AB")
-    if cc is None or ac is None or cb is None:
-        return ""
-    hi = 0.5
-    if cc >= hi and ac >= hi and cb >= hi:
-        return "막힘 없음"
-    obj_ok = ac >= hi  # object phase handled by A: C finishes the destination
-    dst_ok = cb >= hi  # C grasps, B carries
-    if not obj_ok and not dst_ok:
-        tail = " (A→B 도 낮음)" if ab is not None and ab < hi else ""
-        return "두 단계 모두 / 목적지 단계" + tail
-    if obj_ok and not dst_ok:
-        return (
-            "목적지 단계 (C 로는 운반 가능, B 로 바꾸면 실패)"
-            if cc >= hi
-            else "물체 단계 (A 로 잡으면 C 가 운반)"
-        )
-    if dst_ok and not obj_ok:
-        return "목적지 단계 (B 문장이 운반)" if cc < hi else "C→B 만 성공"
-    return "물체 단계" if cc < hi else "막힘 없음"
-
-
 # ---------------------------------------------------------------- figures: outcomes
 
 
@@ -378,7 +349,9 @@ def fig_phase_bars(rows: list[dict[str, Any]], out: Path) -> None:
         x = np.arange(len(CANDS)) + (k - 2) * w
         ax.bar(x, vals, w, color=GCOL[g], label="A100 C→C (원래)" if g == "A100" else GROUP_KO[g])
     ax.set_xticks(
-        np.arange(len(CANDS)), [f"{c}\n{CANDS[c][0].removeprefix('put the ')}" for c in CANDS], fontsize=8
+        np.arange(len(CANDS)),
+        [f"{c}\n{chr(10).join(textwrap.wrap(CANDS[c][0].removeprefix('put the '), 18))}" for c in CANDS],
+        fontsize=8,
     )
     ax.set_ylabel("새 목표 달성 비율")
     ax.set_ylim(0, 1.05)
@@ -501,7 +474,34 @@ def internal(rows: list[dict[str, Any]], out: Path, runs_root: Path) -> dict[str
                 for key, val in (("h3", h3[k]), ("others", others[k]), ("ntok", ntok[k]), ("near_a", near_a[k]),
                                  ("near_b", near_b[k]), ("step", step[k])):  # fmt: skip
                     acc[g][key][i].append(float(val))
+        r["near_a_pre"] = float(near_a[max(0, k0 - 3) : k0].mean()) if k0 > 0 else None
+        r["near_b_post"] = float(near_b[k0 : k0 + 3].mean())
+        r["near_a_post"] = float(near_a[k0 : k0 + 3].mean())
         r.pop("_calls", None)
+    # per condition: does the internal state go to B / Y right after the switch, and does the behaviour follow?
+    md = [
+        "| 조건 | n | 바꾸기 전 A(X) 쪽 | 바꾼 뒤 3 호출 A(X) 쪽 | 바꾼 뒤 3 호출 B(Y) 쪽 | 새 목표 |",
+        "|---|---|---|---|---|---|",
+    ]
+    per = {}
+    for name in sorted({r["name"] for r in rows if "near_b_post" in r and r["group"] != "A100"}):
+        rs = [r for r in rows if r["name"] == name and "near_b_post" in r and r["group"] != "A100"]
+        pre = [r["near_a_pre"] for r in rs if r["near_a_pre"] is not None]
+        per[name] = {
+            "n": len(rs),
+            "near_a_pre": float(np.mean(pre)) if pre else None,
+            "near_a_post": float(np.mean([r["near_a_post"] for r in rs])),
+            "near_b_post": float(np.mean([r["near_b_post"] for r in rs])),
+            "new": sum(r["outcome"] == "new" for r in rs),
+        }
+        p = per[name]
+        pre_s = "–" if p["near_a_pre"] is None else f"{p['near_a_pre']:.2f}"
+        md.append(
+            f"| {GROUP_KO[rs[0]['group']]} {name} | {p['n']} | {pre_s} | {p['near_a_post']:.2f} | "
+            f"{p['near_b_post']:.2f} | {p['new']}/{p['n']} |"
+        )
+    (out.parent / "tables" / "internal_by_condition.md").write_text("\n".join(md) + "\n")
+    num["per_condition"] = per
     mean = {
         g: {key: [float(np.nanmean(x)) if x else np.nan for x in v] for key, v in d_.items()}
         for g, d_ in acc.items()
