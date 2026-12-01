@@ -82,15 +82,17 @@ def calibrate(store: vs.Store, stack, wrappers, n: int, dev) -> tuple[Tensor, Te
 
 
 def eval_store(store: vs.Store, stack, wrappers, ci_fn, inv_var, dev, eval_batch: int, n_max: int, pgd_ladder: list[int],
-               seed: int = 0) -> dict[str, Any]:
-    """Mean over chunks (weighted by size) of the per-chunk metrics."""
+               seed: int = 0, order: np.ndarray | None = None) -> dict[str, Any]:
+    """Mean over chunks (weighted by size) of the per-chunk metrics. `order`: observation order (chunk composition);
+    default the store order (replay stores are grouped by episode)."""
     n = min(len(store), n_max)
+    order = np.arange(len(store)) if order is None else np.asarray(order)
     torch.manual_seed(seed)
     acc: dict[str, float] = {}
     tot = 0
     gap_max = 0.0
     for lo in range(0, n, eval_batch):
-        hb = store.host_batch(np.arange(lo, min(n, lo + eval_batch)))
+        hb = store.host_batch(np.sort(order[lo : min(n, lo + eval_batch)]))
         c = store.to_cache(hb, dev)
         B = c.batch
         v_t, acts = pv.target_pass(stack, c, wrappers)
