@@ -264,7 +264,7 @@ def tables(rows: list[dict[str, Any]], a100: dict[Any, Any], out: Path, feas: di
         cells = []
         for lid in lays:
             rs = by[(lid, t)]
-            mark = "" if feas.get(lid, {}).get(t, "feasible") == "feasible" else "‡"
+            mark = "‡" if feas.get(lid, {}).get(t) in ("infeasible", "unknown") else ""
             cells.append(f"{sum(r['success_new'] for r in rs)}{mark}" if rs else "–")
         md.append(f"| {t} | {inst} | {sum(v['success_new'] for v in a)} | " + " | ".join(cells) + " |")
     tot = []
