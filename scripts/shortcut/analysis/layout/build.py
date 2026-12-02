@@ -36,9 +36,14 @@ P09_SHIFT = (0.0, +0.05)
 # overlap fixes: smallest shift (1 cm grid, 1.5 cm clearance between footprints, on the table) found by
 # fit.py on the first sampling pass
 ADJUST: dict[str, dict[str, tuple[float, float]]] = {
-    "P04": {"cabinet": (0.05, 0.0)},  # at the stove's spot the cabinet hangs 4 cm over the robot-side edge
+    # at the stove's spot the cabinet hangs 4 cm over the robot-side edge; stove 4 cm up (human, preview round 1)
+    "P04": {"cabinet": (0.05, 0.0), "stove": (-0.04, 0.0)},
+    "P06": {"plate": (-0.05, 0.05)},  # human: plate half hidden behind the bowl → up-left
+    "N1": {"wine bottle": (0.0, 0.04)},  # human: a little left
+    "N2": {"bowl": (0.04, 0.04)},  # human: a little down-left
     "N3": {"plate": (0.02, 0.0)},  # at 10 cm the plate rim touches the cheese in 29 / 40 samples
-    "N4": {"stove": (0.0, 0.03)},  # overlaps the plate
+    # overlaps the plate (+3 cm left); human: stove and cheese up together, cheese stays in front of the stove
+    "N4": {"stove": (-0.04, 0.03), "cream cheese": (-0.04, 0.0)},
     "N5": {"cabinet": (0.0, 0.06)},  # overlaps the plate and the bowl
     "N6": {"wine rack": (0.0, 0.08)},  # overlaps the plate and the bowl
 }
