@@ -281,6 +281,45 @@ class Problem:
         self.section(":regions").append(reg)
         return full
 
+    def set_region(
+        self, full: str, center: list[float] | None = None, yaw: float | None = None
+    ) -> dict[str, Any]:
+        """Move a region (keeps its size; `center` in the region frame) and / or set its yaw (fixed
+        `(:yaw_rotation (yaw yaw))`). Returns {from, to} of the center and yaw."""
+        regs = self.regions
+        if full not in regs:
+            by_short = [k for k, r in regs.items() if r["short"] == full]
+            if len(by_short) != 1:
+                raise ValueError(f"region {full!r} not in the scene (known: {sorted(regs)})")
+            full = by_short[0]
+        r = regs[full]
+        if not r["ranges"]:
+            raise ValueError(f"region {full} has no :ranges (a fixture's own region cannot be moved)")
+        x0, y0, x1, y1 = r["ranges"][0]
+        old_c = [(x0 + x1) / 2, (y0 + y1) / 2]
+        old_yaw = r["yaw_rotation"][0][0] if r["yaw_rotation"] else 0.0
+        node = next(
+            reg
+            for reg in self.section(":regions")[1:]
+            if reg[0] == r["short"] and any(q[0] == ":target" and q[1] == r["target"] for q in reg[1:])
+        )
+        if center is not None:
+            dx, dy = center[0] - old_c[0], center[1] - old_c[1]
+            new = [[a + dx, b + dy, c + dx, d + dy] for a, b, c, d in r["ranges"]]
+            for q in node[1:]:
+                if q[0] == ":ranges":
+                    q[1] = [[_num(v) for v in rr] for rr in new]
+        if yaw is not None:
+            node[1:] = [q for q in node[1:] if q[0] != ":yaw_rotation"]
+            node.append([":yaw_rotation", [[_num(yaw), _num(yaw)]]])
+        return {
+            "region": full,
+            "center_from": old_c,
+            "center_to": list(center) if center is not None else old_c,
+            "yaw_from": old_yaw,
+            "yaw_to": yaw if yaw is not None else old_yaw,
+        }
+
     def placement(self, name: str) -> list[str] | None:
         """The (On name X) / (In name X) predicate placing `name` in :init."""
         for p in self.init:

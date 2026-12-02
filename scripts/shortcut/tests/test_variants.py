@@ -82,6 +82,36 @@ def test_spec_validation():
             parse_spec(d)
 
 
+def test_spec_regions_and_init_file():
+    """T044: scene.regions (move / turn a table region) and init: {file: states.npy}."""
+    s = parse_spec(
+        base_spec(
+            scene={"regions": {"main_table_stove_region": {"xy": [-0.05, 0.18], "yaw": 0}}},
+            init={"file": "../../layouts/P09/init_states.npy"},
+        )
+    )
+    assert s.scene.regions == {"main_table_stove_region": {"xy": [-0.05, 0.18], "yaw": 0.0}}
+    assert s.init_mode == "file" and s.init_file == "../../layouts/P09/init_states.npy"
+    assert s.perturbation_dimension() == "layout" and "regions" in s.scene.kinds()
+    for d, msg in [
+        (base_spec(scene={"regions": {"r": {"xy": [1]}}}, init="patch"), "xy must be"),
+        (base_spec(scene={"regions": {"r": {"z": 1}}}, init="patch"), "xy: \\[x, y\\] and / or yaw"),
+        (base_spec(scene={"regions": {"r": {"yaw": 1}}}), "init: keep"),
+        (base_spec(init="file"), "init must be"),
+    ]:
+        with pytest.raises(SpecError, match=msg):
+            parse_spec(d)
+    p = Problem(parse(GOAL_BDDL))
+    ch = p.set_region("plate_region", [0.2, 0.1], 3.14)
+    assert ch["center_from"] == pytest.approx([0.05, -0.02]) and ch["center_to"] == [0.2, 0.1]
+    r = Problem(parse(p.text())).regions["main_table_plate_region"]
+    assert r["ranges"][0] == pytest.approx([0.19, 0.09, 0.21, 0.11])  # size kept
+    assert r["yaw_rotation"] == [[3.14, 3.14]]
+    assert p.scene_key() != Problem(parse(GOAL_BDDL)).scene_key()
+    with pytest.raises(ValueError, match="no :ranges"):
+        p.set_region("wooden_cabinet_1_top_region", [0, 0])
+
+
 def test_shipped_example_specs_are_valid():
     cat = variant_rows(None)
     assert len(cat) >= 53

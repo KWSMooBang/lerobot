@@ -12,7 +12,9 @@ Steps for one spec (`build(spec)`):
    patch     every base init state is loaded into the base scene, every joint that also exists in the
              variant scene is copied over by name (robot, objects, drawers, knobs), then the edits are
              applied (object xy, fixture joints) and the scene settles for SETTLE_STEPS no-op steps;
-   resample  LIBERO's own placement sampler (env.reset with seed i) + fixture joints + settle, N times.
+   resample  LIBERO's own placement sampler (env.reset with seed i) + fixture joints + settle, N times;
+   file      states from a .npy made for this scene (T044 layouts: one set shared by every task of a layout),
+             used as they are; with fixture_state the joints are set and the scene settles.
 4. Check every state the way the eval loads it (fresh reset, set_init_state, 10 no-op steps as lerobot's
    LiberoEnv): moved objects within POS_TOL of their target xy, untouched objects within POS_TOL of
    where they rest in the base scene, nothing fell off the support surface, fixture predicates hold,
@@ -203,6 +205,13 @@ def make_bddl(spec: VariantSpec, base: Problem, base_task: dict[str, Any]) -> tu
     sup = support_regions(base)
     surface = surface_fixture(base)
     resolved: dict[str, Any] = {"targets": {}, "removed": [], "added": {}, "fixtures": {}, "swapped": []}
+    if spec.scene.regions:
+        resolved["regions"] = []
+        for reg, r in spec.scene.regions.items():
+            try:
+                resolved["regions"].append(p.set_region(reg, r.get("xy"), r.get("yaw")))
+            except ValueError as e:
+                raise BuildError(f"{spec.id}: scene.regions: {e}") from e
 
     def where(entry: dict[str, Any], what: str) -> tuple[str, list[float]]:
         if "to" in entry:
@@ -403,6 +412,33 @@ def resample_states(
     return out, intents
 
 
+def file_states(
+    resolved: dict[str, Any], var_env: Any, states: np.ndarray
+) -> tuple[list[np.ndarray], list[dict[str, Any]]]:
+    """init: {file}: the stored states as they are, or with the fixture joints set and settled."""
+    if not resolved["fixtures"]:
+        return [np.asarray(x, dtype=np.float64) for x in states], [{} for _ in states]
+    out = []
+    for i, x in enumerate(states):
+        var_env.seed(i)
+        var_env.reset()
+        var_env.set_init_state(x)
+        ve = var_env.env
+        apply_fixture_states(ve, resolved["fixtures"])
+        ve.sim.forward()
+        settle(var_env)
+        out.append(flat_state(ve))
+    return out, [{} for _ in states]
+
+
+def init_file_path(spec: VariantSpec) -> Path:
+    assert spec.init_file is not None
+    f = Path(spec.init_file)
+    if not f.is_absolute() and spec.path:
+        f = Path(spec.path).resolve().parent / f
+    return f
+
+
 def check_state(
     var_env: Any,
     state: np.ndarray,
@@ -492,11 +528,17 @@ def build(spec: VariantSpec, variants_root: str | Path | None = None, force: boo
             if spec.init_mode == "patch":
                 cand, intents = patch_states(spec, resolved, base_env, var_env, base_states)
                 src: list[int | None] = list(range(len(cand)))
+            elif spec.init_mode == "file":
+                cand, intents = file_states(resolved, var_env, load_init_states(init_file_path(spec)))
+                src = list(range(len(cand)))
             else:
                 assert spec.init_n is not None
                 cand, intents = resample_states(spec, resolved, var_env, spec.init_n)
                 src = [None] * len(cand)
             states, source, failures = [], [], []
+            # file: the states were checked when they were made (T044 layout sampler: every object within
+            # 3.5 cm of its region center). LIBERO's On(obj, table region) box is 1 cm, which the original
+            # Goal init files already miss for the wine bottle and the cream cheese (body origin ≈ 1.3 cm off).
             init_preds = variant.init if spec.init_mode == "resample" else None
             for k, (s, intent) in enumerate(zip(cand, intents, strict=True)):
                 base_rest = None
@@ -562,6 +604,11 @@ def build(spec: VariantSpec, variants_root: str | Path | None = None, force: boo
             "n": int(arr.shape[0]),
             "state_dim": int(arr.shape[1]),
             "source": source,
+            "file": (
+                {"path": str(init_file_path(spec)), "sha256": sha256_file(init_file_path(spec))}
+                if spec.init_mode == "file"
+                else None
+            ),
             "check": {"failures": failures, **log},
         },
     }

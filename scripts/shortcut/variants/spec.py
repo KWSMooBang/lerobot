@@ -14,7 +14,8 @@
       remove: [alphabet_soup_1]
       add: [{object: ketchup_1, category: ketchup, to: floor_other_object_region_1}]
       fixture_state: {wooden_cabinet_1_top_region: open, flat_stove_1: on}
-    init: keep                         # keep | patch | {resample: 50}
+      regions: {main_table_stove_region: {xy: [-0.05, 0.13], yaw: 0}}  # move / turn a table region (T044)
+    init: keep                         # keep | patch | {resample: 50} | {file: states.npy}
 
 Only this file is imported by the catalog (no LIBERO, no torch): `list_variants(suite)`.
 """
@@ -35,9 +36,9 @@ from .bddl_io import parse_predicate
 VARIANTS_DIR = Path(__file__).resolve().parent  # default --variants-dir (examples live here)
 GENERATOR_VERSION = "variants-v1"  # bump when generated files change meaning (generate.py writes it)
 SUITES = ("libero_spatial", "libero_object", "libero_goal", "libero_10")
-INIT_MODES = ("keep", "patch", "resample")
+INIT_MODES = ("keep", "patch", "resample", "file")
 FIXTURE_STATES = ("open", "close", "on", "off")
-EDIT_KEYS = ("move", "swap", "remove", "add", "fixture_state")
+EDIT_KEYS = ("move", "swap", "remove", "add", "fixture_state", "regions")
 SPEC_KEYS = {
     "suite", "base_task", "id", "instruction", "goal", "track_goals", "scene", "init", "group", "notes",
     "feasibility_hint", "phrasing", "pair",
@@ -63,9 +64,10 @@ class SceneEdits:
     remove: list[str] = field(default_factory=list)
     add: list[dict[str, Any]] = field(default_factory=list)  # {object, category, to | xy}
     fixture_state: dict[str, str] = field(default_factory=dict)  # {state name: open|close|on|off}
+    regions: dict[str, dict[str, Any]] = field(default_factory=dict)  # {region: {xy?: [x, y], yaw?: rad}}
 
     def empty(self) -> bool:
-        return not (self.move or self.swap or self.remove or self.add or self.fixture_state)
+        return not (self.move or self.swap or self.remove or self.add or self.fixture_state or self.regions)
 
     def changes_model(self) -> bool:
         """Edits that change the MuJoCo model (other objects) — init states cannot be reused as they are."""
@@ -86,6 +88,7 @@ class VariantSpec:
     scene: SceneEdits = field(default_factory=SceneEdits)
     init_mode: str = "keep"
     init_n: int | None = None  # resample N
+    init_file: str | None = None  # init: {file: path} (absolute, or relative to the YAML)
     group: str | None = None
     notes: str | None = None
     feasibility_hint: str | None = None
@@ -203,12 +206,28 @@ def parse_spec(data: dict[str, Any], path: str | None = None) -> VariantSpec:
     for k, v in fstate.items():
         if v not in FIXTURE_STATES:
             raise SpecError(f"{where}: fixture_state {k}: {v!r} not in {FIXTURE_STATES}")
+    regs = sc.get("regions") or {}
+    if not isinstance(regs, dict):
+        raise SpecError(f"{where}: scene.regions must be a mapping {{region: {{xy: [x, y], yaw: rad}}}}")
+    regions: dict[str, dict[str, Any]] = {}
+    for k, v in regs.items():
+        if not isinstance(v, dict) or not v or set(v) - {"xy", "yaw"}:
+            raise SpecError(f"{where}: scene.regions {k}: give xy: [x, y] and / or yaw: rad")
+        r: dict[str, Any] = {}
+        if "xy" in v:
+            if not (isinstance(v["xy"], list) and len(v["xy"]) == 2):
+                raise SpecError(f"{where}: scene.regions {k}: xy must be [x, y]")
+            r["xy"] = [float(x) for x in v["xy"]]
+        if "yaw" in v:
+            r["yaw"] = float(v["yaw"])
+        regions[str(k)] = r
     edits = SceneEdits(
         move=[_placement(m, "scene.move") for m in _as_list(sc.get("move"), "scene.move")],
         swap=swaps,
         remove=[str(x) for x in _as_list(sc.get("remove"), "scene.remove")],
         add=[_placement(a, "scene.add", need_category=True) for a in _as_list(sc.get("add"), "scene.add")],
         fixture_state={str(k): str(v) for k, v in fstate.items()},
+        regions=regions,
     )
     touched = [m["object"] for m in edits.move] + [x for s in edits.swap for x in s] + edits.remove
     if len(set(touched)) != len(touched):
@@ -216,16 +235,19 @@ def parse_spec(data: dict[str, Any], path: str | None = None) -> VariantSpec:
 
     init = data.get("init", "keep")
     n = None
-    if isinstance(init, dict):
+    init_file = None
+    if isinstance(init, dict) and set(init) == {"file"}:
+        mode, init_file = "file", str(init["file"])
+    elif isinstance(init, dict):
         if set(init) != {"resample"}:
-            raise SpecError(f"{where}: init must be keep | patch | {{resample: N}}")
+            raise SpecError(f"{where}: init must be keep | patch | {{resample: N}} | {{file: path}}")
         mode, n = "resample", int(init["resample"])
         if n < 1:
             raise SpecError(f"{where}: resample N must be ≥ 1")
     else:
         mode = str(init)
-    if mode not in INIT_MODES:
-        raise SpecError(f"{where}: init must be keep | patch | {{resample: N}}, got {init!r}")
+    if mode not in INIT_MODES or (mode == "file" and init_file is None):
+        raise SpecError(f"{where}: init must be keep | patch | {{resample: N}} | {{file: path}}, got {init!r}")
     if mode == "keep" and not edits.empty():
         raise SpecError(
             f"{where}: init: keep reuses the base task's init states unchanged, but the spec edits the "
@@ -243,6 +265,7 @@ def parse_spec(data: dict[str, Any], path: str | None = None) -> VariantSpec:
         scene=edits,
         init_mode=mode,
         init_n=n,
+        init_file=init_file,
         group=data.get("group"),
         notes=data.get("notes"),
         feasibility_hint=data.get("feasibility_hint"),
