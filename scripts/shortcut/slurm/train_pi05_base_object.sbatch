@@ -1,11 +1,10 @@
 #!/bin/bash
 # π0.5 full fine-tune from lerobot/pi05_libero_base on LIBERO-Object only (454 episodes, 66,984 frames), on the
-# IPAI H200 Slurm cluster (partition gpu_default, <= 2 GPUs, <= 3 days per job). Wraps sc-train (preset
+# IPAI H200 Slurm cluster (partition gpu_default, 1 GPU, <= 3 days per job). Wraps sc-train (preset
 # pi05_libero_base, --data-variant suites=object); a resubmitted job with the same RUN_ID resumes from
 # checkpoints/last. See scripts/shortcut/slurm/README.md.
 #
-#   sbatch scripts/shortcut/slurm/train_pi05_base_object.sbatch                       # full run (6000 updates)
-#   RUN_ID=pi05base-obj-e6 sbatch scripts/shortcut/slurm/train_pi05_base_object.sbatch --steps 1500
+#   sbatch scripts/shortcut/slurm/train_pi05_base_object.sbatch    # lerobot docs recipe: 1 GPU, batch 64, 30k steps
 #   any extra args go to sc-train (anything after -- goes to lerobot-train)
 #
 # Env: SC_SLURM_ENV (default ~/vpd_slurm/env.sh: conda env, /raid paths, HF cache, tokenizer, SBATCH_ACCOUNT),
@@ -13,8 +12,8 @@
 #      are large), SC_WANDB (auto|online|offline|off, default auto = offline when the node has no W&B login).
 #SBATCH -J pi05base-object
 #SBATCH -p gpu_default
-#SBATCH --gres=gpu:2
-#SBATCH --cpus-per-gpu=16
+#SBATCH --gres=gpu:1
+#SBATCH --cpus-per-gpu=24
 #SBATCH -t 3-00:00:00
 #SBATCH -o %x-%j.out
 #SBATCH -e %x-%j.err
