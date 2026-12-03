@@ -279,14 +279,18 @@ def tables(rows: list[dict[str, Any]], a100: dict[Any, Any], out: Path, feas: di
     }
     # 2. candidates: new / trained / nothing per layout
     md += ["## 2. 조합 후보 31개: layout별 새 목표 / 학습 task로 대신 / 아무것도 (에피소드 수)", ""]
-    md += ["| layout | 새 목표 | 학습 task | 아무것도 | 합계 |", "|---|---|---|---|---|"]
+    md += ["| layout | 새 목표 | 학습 task | 아무것도 | 합계 | 스크립트 불가 후보 | 가능 후보 중 새 목표 |",
+           "|---|---|---|---|---|---|---|"]
     a = Counter(v["outcome"] for (k, i), v in a100.items() if k in CANDS)
-    md.append(f"| A100 원본 | {a['new']} | {a['trained']} | {a['nothing']} | {sum(a.values())} |")
+    md.append(f"| A100 원본 | {a['new']} | {a['trained']} | {a['nothing']} | {sum(a.values())} | | |")
     summary["cand"] = {}
     for lid in lays:
         c = Counter(r["outcome"] for t in CANDS for r in by[(lid, t)])
         summary["cand"][lid] = dict(c)
-        md.append(f"| {lid} | {c['new']} | {c['trained']} | {c['nothing']} | {sum(c.values())} |")
+        bad = [t for t in CANDS if feas.get(lid, {}).get(t) in ("infeasible", "unknown")]
+        ok = [r for t in CANDS if t not in bad for r in by[(lid, t)]]
+        md.append(f"| {lid} | {c['new']} | {c['trained']} | {c['nothing']} | {sum(c.values())} | {len(bad)} | "
+                  f"{sum(r['outcome'] == 'new' for r in ok)}/{len(ok)} |")
     md += ["", "후보별 표 (새 목표 /10): `tables/cand_new_by_layout.csv`", ""]
     with open(out / "tables" / "cand_new_by_layout.csv", "w", newline="") as f:
         w = csv.writer(f)
@@ -362,7 +366,7 @@ def tables(rows: list[dict[str, Any]], a100: dict[Any, Any], out: Path, feas: di
 # ---------------------------------------------------------------- figures
 
 
-def fig_success(rows: list[dict[str, Any]], a100: dict[Any, Any], out: Path) -> None:
+def fig_success(rows: list[dict[str, Any]], a100: dict[Any, Any], out: Path, feas: dict[str, Any]) -> None:
     lays = [lid for lid in LAYS if any(r["layout"] == lid for r in rows)]
     tasks = TRAIN + CANDS
     M = np.full((len(tasks), len(lays) + 1), np.nan)
@@ -379,7 +383,8 @@ def fig_success(rows: list[dict[str, Any]], a100: dict[Any, Any], out: Path) -> 
     for i in range(M.shape[0]):
         for j in range(M.shape[1]):
             if not np.isnan(M[i, j]):
-                ax.text(j, i, f"{int(M[i, j])}", ha="center", va="center", fontsize=6,
+                bad = j > 0 and feas.get(lays[j - 1], {}).get(tasks[i]) in ("infeasible", "unknown")
+                ax.text(j, i, f"{int(M[i, j])}" + ("‡" if bad else ""), ha="center", va="center", fontsize=6,
                         color="white" if M[i, j] > 6 else "black")  # fmt: skip
     ax.axhline(len(TRAIN) - 0.5, color="k", lw=1)
     ax.axvline(0.5, color="k", lw=1)
@@ -388,7 +393,7 @@ def fig_success(rows: list[dict[str, Any]], a100: dict[Any, Any], out: Path) -> 
     for r in rows:
         insts.setdefault(r["task"], r["instruction"])
     ax.set_yticks(range(len(tasks)), [f"{t}  {insts.get(t, '')[:42]}" for t in tasks], fontsize=6)
-    ax.set_title("새 목표 달성 에피소드 수 (/10): 위 10줄 = 학습 task, 아래 31줄 = 조합 후보", fontsize=9)
+    ax.set_title("새 목표 달성 에피소드 수 (/10): 위 10줄 = 학습 task, 아래 31줄 = 조합 후보; ‡ = 스크립트 정책도 실패", fontsize=9)
     fig.colorbar(im, ax=ax, fraction=0.02)
     fig.tight_layout()
     fig.savefig(out / "figures" / "success_heatmap.png")
@@ -427,10 +432,11 @@ def fig_obj_vs_loc(summary: dict[str, Any], out: Path) -> None:
     lays = [lid for lid in summary["obj_vs_loc"]]
     if not lays:
         return
-    fig, axes = plt.subplots(1, 2, figsize=(12, 3.6), dpi=130)
+    fig, axes = plt.subplots(3, 1, figsize=(9, 9), dpi=130)
     for ax, key, classes, title in [
         (axes[0], "grasp", ["named", "old-spot", "other", "none"], "첫 잡기 (이름 붙은 물체가 움직인 ep)"),
-        (axes[1], "place", ["named", "old-spot", "elsewhere", "still held", "no grasp"], "놓기 (목적지가 움직인 ep)"),
+        (axes[1], "descent", ["named", "old-spot"], "첫 내려가기: 이름 붙은 것의 새 자리 vs 옛 자리 (그것이 움직인 ep)"),
+        (axes[2], "place", ["named", "old-spot", "elsewhere", "still held", "no grasp"], "놓기 (목적지가 움직인 ep)"),
     ]:
         b = np.zeros(len(lays))
         for c in classes:
@@ -438,6 +444,8 @@ def fig_obj_vs_loc(summary: dict[str, Any], out: Path) -> None:
             tot = np.array([max(1, sum(summary["obj_vs_loc"][lid][key].values())) for lid in lays], dtype=float)
             col = {"named": "#2563eb", "old-spot": "#dc2626", "other": "#a3a3a3", "elsewhere": "#a3a3a3",
                    "none": "#e5e7eb", "still held": "#fde68a", "no grasp": "#e5e7eb"}[c]  # fmt: skip
+            if key == "descent":
+                col = {"named": "#2563eb", "old-spot": "#dc2626"}[c]
             lab = {"named": "이름 붙은 것 (새 자리)", "old-spot": "옛 자리", "other": "다른 물체", "elsewhere": "그 밖",
                    "none": "안 잡음", "still held": "끝까지 들고 있음", "no grasp": "안 잡음"}[c]  # fmt: skip
             ax.bar(range(len(lays)), n / tot, bottom=b, color=col, label=lab)
@@ -447,7 +455,7 @@ def fig_obj_vs_loc(summary: dict[str, Any], out: Path) -> None:
         ax.set_xticks(range(len(lays)), lays, fontsize=7)
         ax.set_ylim(0, 1.08)
         ax.set_title(title, fontsize=9)
-        ax.legend(fontsize=6, loc="lower right")
+        ax.legend(fontsize=7, loc="upper left", bbox_to_anchor=(1.01, 1.0))
     fig.tight_layout()
     fig.savefig(out / "figures" / "object_vs_location.png")
     plt.close(fig)
@@ -504,7 +512,7 @@ def main() -> int:
     a100 = load_a100()
     feas = feasibility(raw)
     summary = tables(rows, a100, out, feas)
-    fig_success(rows, a100, out)
+    fig_success(rows, a100, out, feas)
     fig_outcome_bars(rows, a100, out)
     fig_obj_vs_loc(summary, out)
     fig_fallback(summary, out)
