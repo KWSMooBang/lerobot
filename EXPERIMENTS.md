@@ -218,3 +218,10 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - pi05lib fp32, 관측 6개 (ep 379·807·1261 × frame 0·60). 관문 C1 직접 짠 forward = lerobot sample_actions (차이 0), C2 LRM(실제 leaf) = 원래 (차이 0), C3 보존식 상대 잔차 ≤ 2.8e-7, C4 padding 기여 정확히 0 + action target 이 prefix leaf 에 도달 → PASS. prefix 층 17 MLP 출력은 action 에 gradient 0 (transcoder 는 VLM 0–16층).
 - 선형화 점검 (MLP 출력 노드 × α, v[gripper]): 원래 모델 gradient 는 실제 변화와 Pearson 0.99–1.00. 표준 LRM (attention+norm 고정) 은 원래 gradient 와 Pearson 0.06, attention 만 고정 0.999 (prefix 노드 0.78), norm 만 고정 0.06, 동작 담당 norm 만 0.04. 원인 massive activation: 토큰 Σh² 중 한 채널 몫 prefix 층 1–11 0.89–0.96 (674), 동작 담당 층 8–18 0.43–0.74 (364).
 **판단**: keep (LRM 자체는 정확) — 단 표준 norm 고정은 π0.5 에서 원래 모델 동작을 대부분 놓침. 1단계 (transcoder) 전에 norm 처리 방식 결정 필요 (분모 미분 포함 선형화 / massive 채널 별도 노드 / attention 만 고정). run2/group_shares.csv 는 표준 LRM 기준이라 해석 보류.
+
+## T047 circuit tracing 0b단계: RMSNorm 선형화 비교 (VGI-102 RTX 4090 GPU 1, 2026-12-05)
+- 코드 lrm.py `NormLin` (frozen / massive-k / full), phase0b.py. 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase0b/ (README.md, run1/). ≈0.05 GPU-h.
+- h·inv(h) ≈ h·inv0 − h0·inv0³·⟨h0_M,(h−h0)_M⟩/d, attention P 고정. 모든 변형 exact (차이 0), 보존식 잔차 ≤ 3.3e-7.
+- 원래 gradient 와 Pearson (MLP 출력 total effect, 6 관측 × grip/z × step 0·9): prefix 노드 frozen 0.10 / massive-1 0.70 / massive-32 0.72 / full 0.72; 동작 담당 층 노드 0.35 / 0.69 / 0.92 / 0.96; 동작 담당 층×위치 0.43 / 0.71 / 0.93 / 0.95. massive-1 채널: prefix 674 (33/36곳), 동작 담당 364 (72/74곳).
+- b_eff/J 중앙값 frozen 0.03 → full 1.07 (RMSNorm 0차 동차성), Σ|A| 는 그대로 ≈ 5.
+**판단**: keep full — (b) massive-1 은 동작 담당 쪽에서 부족. full 은 구조상 norm 위치·토큰마다 크기 노드 하나 (b 의 일반화). A 는 "제거 시 1차 효과" 로 해석. 남은 병목은 attention 고정 (prefix 노드 0.72, 부호 72%) — QK 경로 처리 방식 결정 필요.

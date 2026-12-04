@@ -16,6 +16,13 @@ embeddings, noise / x_t, MLP outputs) it is an affine function of them, so a tar
 Cross-expert edges need no special case: the action queries read the prefix value vectors through the
 frozen P, so gradients of an action-side target reach the prefix leaves through W_O^AE · P · W_V^VLM.
 
+Norm linearization (`NormLin`): freezing inv = 1/rms drops the path "a node changes the token's scale".
+π0.5 has massive activations (one channel holds most of Σh² of a token), so that path is large. With
+`NormLin("massive", k)` the norm keeps the first-order change of inv along the k largest channels of the
+site (or all channels, mode "full"):  h·inv(h) ≈ h·inv0 − h0·inv0³·⟨h0_M, (h − h0)_M⟩ / d.
+This is still affine in the leaves and equal to the original at the actual leaves, so the
+decomposition above stays exact (the constant part moves into b_eff).
+
 All arithmetic is fp32. The layer code mirrors `PiGemmaRMSNorm`, `_gated_residual`, HF Gemma eager attention
 and `PI05Pytorch.sample_actions / denoise_step` (Euler, noise at t=1, dt = -1/num_steps).
 """
@@ -75,6 +82,7 @@ class Frozen:
     pre_mlp: list[Tensor] = field(default_factory=list)
     pre_K: list[Tensor] = field(default_factory=list)  # post-RoPE keys (kv heads), orig only
     pre_V: list[Tensor] = field(default_factory=list)
+    pre_hin: list[tuple[Tensor, Tensor]] = field(default_factory=list)  # norm inputs (for NormLin)
     pre_out: Tensor | None = None  # prefix residual after the last layer (before final norm)
     # per step k
     times: list[float] = field(default_factory=list)
@@ -90,6 +98,8 @@ class Frozen:
     suf_P: list[list[Tensor]] = field(default_factory=list)
     suf_mlp: list[list[Tensor]] = field(default_factory=list)
     suf_final: list[tuple[Tensor, tuple[Tensor, Tensor, Tensor]]] = field(default_factory=list)
+    suf_hin: list[list[tuple[Tensor, Tensor]]] = field(default_factory=list)
+    suf_hfin: list[Tensor] = field(default_factory=list)
 
     @property
     def action(self) -> Tensor:
@@ -103,6 +113,45 @@ class Frozen:
 def _inv_rms(x: Tensor, eps: float) -> Tensor:
     var = torch.mean(torch.square(x.float()), dim=-1, keepdim=True)
     return torch.rsqrt(var + eps)
+
+
+@dataclass(frozen=True)
+class NormLin:
+    """How the LRM treats RMSNorm's 1/rms. "frozen" (standard), "massive" (first-order along the k
+    channels with the largest Σ_tokens h0² at that site), "full" (first-order along every channel)."""
+
+    mode: str = "frozen"
+    k: int = 1
+
+    def channels(self, h0: Tensor) -> Tensor | None:
+        if self.mode == "frozen":
+            return None
+        if self.mode == "full":
+            return torch.arange(h0.shape[-1], device=h0.device)
+        if self.mode == "massive":
+            return torch.topk(h0.square().sum(dim=tuple(range(h0.ndim - 1))), self.k).indices
+        raise ValueError(self.mode)
+
+
+FROZEN = NormLin()
+
+
+def _scaled(h: Tensor, inv0: Tensor, h0: Tensor, nl: NormLin) -> Tensor:
+    """Linearized h · inv(h) around h0 (inv0 = inv(h0))."""
+    ch = nl.channels(h0)
+    if ch is None:
+        return h * inv0
+    dot = (h0[..., ch] * (h - h0)[..., ch]).sum(-1, keepdim=True)
+    return h * inv0 - h0 * inv0.pow(3) * dot / h.shape[-1]
+
+
+def _lnorm_plain(ln: Any, h: Tensor, inv0: Tensor, h0: Tensor, nl: NormLin) -> Tensor:
+    return _scaled(h, inv0, h0, nl) * (1.0 + ln.weight.float())
+
+
+def _lnorm_ada(h: Tensor, inv0: Tensor, h0: Tensor, nl: NormLin, mod: tuple[Tensor, Tensor, Tensor]) -> Tensor:
+    scale, shift, _gate = mod
+    return _scaled(h, inv0, h0, nl) * (1 + scale) + shift
 
 
 def _norm_plain(ln: Any, x: Tensor, inv: Tensor) -> Tensor:
@@ -163,7 +212,7 @@ def trace_prefix(parts: Parts, fz: Frozen, edit: MlpEdit | None = None) -> None:
     cos, sin = lm.rotary_emb(h, fz.pre_pos)
     for i, layer in enumerate(lm.layers):
         att = layer.self_attn
-        inv1 = _inv_rms(h, layer.input_layernorm.eps)
+        inv1, h1 = _inv_rms(h, layer.input_layernorm.eps), h
         x = _norm_plain(layer.input_layernorm, h, inv1)
         q = _heads(att.q_proj, x, att.head_dim)
         k = _heads(att.k_proj, x, att.head_dim)
@@ -173,12 +222,13 @@ def trace_prefix(parts: Parts, fz: Frozen, edit: MlpEdit | None = None) -> None:
         s = torch.matmul(q, kr.transpose(2, 3)) * att.scaling + fz.pre_mask4d
         p = torch.softmax(s, dim=-1, dtype=torch.float32)
         h = h + att.o_proj(_merge(torch.matmul(p, vr)))
-        inv2 = _inv_rms(h, layer.post_attention_layernorm.eps)
+        inv2, h2 = _inv_rms(h, layer.post_attention_layernorm.eps), h
         y = layer.mlp(_norm_plain(layer.post_attention_layernorm, h, inv2))
         if edit and ("pre", None, i) in edit:
             y = edit[("pre", None, i)](y)
         h = h + y
         fz.pre_inv.append((inv1, inv2))
+        fz.pre_hin.append((h1, h2))
         fz.pre_P.append(p)
         fz.pre_mlp.append(y)
         fz.pre_K.append(k)
@@ -196,11 +246,11 @@ def trace_step(parts: Parts, fz: Frozen, k: int, x_t: Tensor, edit: MlpEdit | No
     mask4d, pos = suffix_masks(fz.prefix_pad, suf_pad, suf_att)
     h = suf_embs.float()
     cos, sin = ae.rotary_emb(h, pos)
-    invs, mods, ps, ys = [], [], [], []
+    invs, mods, ps, ys, hins = [], [], [], [], []
     for i, layer in enumerate(ae.layers):
         att = layer.self_attn
         m1 = _modulation(layer.input_layernorm, cond)
-        inv1 = _inv_rms(h, layer.input_layernorm.eps)
+        inv1, h1 = _inv_rms(h, layer.input_layernorm.eps), h
         xx = _norm_ada(h, inv1, m1)
         q = _heads(att.q_proj, xx, att.head_dim)
         kk = _heads(att.k_proj, xx, att.head_dim)
@@ -213,12 +263,13 @@ def trace_step(parts: Parts, fz: Frozen, k: int, x_t: Tensor, edit: MlpEdit | No
         p = torch.softmax(s, dim=-1, dtype=torch.float32)
         h = h + att.o_proj(_merge(torch.matmul(p, vr))) * m1[2]
         m2 = _modulation(layer.post_attention_layernorm, cond)
-        inv2 = _inv_rms(h, layer.post_attention_layernorm.eps)
+        inv2, h2 = _inv_rms(h, layer.post_attention_layernorm.eps), h
         y = layer.mlp(_norm_ada(h, inv2, m2))
         if edit and ("suf", k, i) in edit:
             y = edit[("suf", k, i)](y)
         h = h + y * m2[2]
         invs.append((inv1, inv2))
+        hins.append((h1, h2))
         mods.append((m1, m2))
         ps.append(p)
         ys.append(y)
@@ -233,6 +284,8 @@ def trace_step(parts: Parts, fz: Frozen, k: int, x_t: Tensor, edit: MlpEdit | No
     fz.suf_P.append(ps)
     fz.suf_mlp.append(ys)
     fz.suf_final.append((invf, mf))
+    fz.suf_hin.append(hins)
+    fz.suf_hfin.append(h)
     fz.v.append(v)
     return v
 
@@ -312,7 +365,9 @@ class Leaves:
         return self
 
 
-def lrm_prefix_values(parts: Parts, fz: Frozen, lv: Leaves, live: bool = False) -> list[Tensor]:
+def lrm_prefix_values(
+    parts: Parts, fz: Frozen, lv: Leaves, live: bool = False, nl: NormLin = FROZEN
+) -> list[Tensor]:
     """Frozen prefix stream; returns the value vectors (kv heads) of every layer, linear in the leaves.
     live=True: the MLPs are computed (on frozen norms) and the leaves are added to their outputs, so the
     gradient at a leaf is the *total* effect of that MLP output (through later MLPs too)."""
@@ -321,43 +376,54 @@ def lrm_prefix_values(parts: Parts, fz: Frozen, lv: Leaves, live: bool = False) 
     for i, layer in enumerate(parts.lm.layers):
         att = layer.self_attn
         inv1, inv2 = fz.pre_inv[i]
-        x = _norm_plain(layer.input_layernorm, h, inv1)
+        h1, h2 = fz.pre_hin[i]
+        x = _lnorm_plain(layer.input_layernorm, h, inv1, h1, nl)
         v = _heads(att.v_proj, x, att.head_dim)
         vals.append(v)
         vr = repeat_kv(v, att.num_key_value_groups)
         h = h + att.o_proj(_merge(torch.matmul(fz.pre_P[i], vr)))
         if live:
-            h = h + layer.mlp(_norm_plain(layer.post_attention_layernorm, h, inv2)) + lv.pre_mlp[i]
+            h = h + layer.mlp(_lnorm_plain(layer.post_attention_layernorm, h, inv2, h2, nl)) + lv.pre_mlp[i]
         else:
             h = h + lv.pre_mlp[i]  # MLP output is a leaf (its input path is cut: transcoder/error later)
     return vals
 
 
 def lrm_step(
-    parts: Parts, fz: Frozen, k: int, x_t: Tensor, pre_vals: list[Tensor], mlp: list[Tensor], live: bool = False
+    parts: Parts,
+    fz: Frozen,
+    k: int,
+    x_t: Tensor,
+    pre_vals: list[Tensor],
+    mlp: list[Tensor],
+    live: bool = False,
+    nl: NormLin = FROZEN,
 ) -> Tensor:
     h = parts.action_in_proj(x_t).float()
     for i, layer in enumerate(parts.ae.layers):
         att = layer.self_attn
         (inv1, inv2), (m1, m2) = fz.suf_inv[k][i], fz.suf_mod[k][i]
-        xx = _norm_ada(h, inv1, m1)
+        h1, h2 = fz.suf_hin[k][i]
+        xx = _lnorm_ada(h, inv1, h1, nl, m1)
         vv = _heads(att.v_proj, xx, att.head_dim)
         vall = repeat_kv(torch.cat([pre_vals[i], vv], dim=2), att.num_key_value_groups)
         h = h + att.o_proj(_merge(torch.matmul(fz.suf_P[k][i], vall))) * m1[2]
-        y = layer.mlp(_norm_ada(h, inv2, m2)) + mlp[i] if live else mlp[i]
+        y = layer.mlp(_lnorm_ada(h, inv2, h2, nl, m2)) + mlp[i] if live else mlp[i]
         h = h + y * m2[2]
     invf, mf = fz.suf_final[k]
-    return parts.action_out_proj(_norm_ada(h, invf, mf)[:, -parts.chunk_size :])
+    return parts.action_out_proj(_lnorm_ada(h, invf, fz.suf_hfin[k], nl, mf)[:, -parts.chunk_size :])
 
 
-def lrm_forward(parts: Parts, fz: Frozen, lv: Leaves, steps: list[int], live: bool = False) -> dict[int, Tensor]:
+def lrm_forward(
+    parts: Parts, fz: Frozen, lv: Leaves, steps: list[int], live: bool = False, nl: NormLin = FROZEN
+) -> dict[int, Tensor]:
     """LRM over `steps`. One step: x_in = x_{t_k}. Consecutive steps from 0: x_in = noise and the Euler
     update chains them (linear). Returns {step: v} and, under key -1, the x after the last step."""
-    pre_vals = lrm_prefix_values(parts, fz, lv, live)
+    pre_vals = lrm_prefix_values(parts, fz, lv, live, nl)
     out: dict[int, Tensor] = {}
     x = lv.x_in
     for k in steps:
-        v = lrm_step(parts, fz, k, x, pre_vals, lv.suf_mlp[k], live)
+        v = lrm_step(parts, fz, k, x, pre_vals, lv.suf_mlp[k], live, nl)
         out[k] = v
         x = x + fz.dt * v
     out[-1] = x
@@ -370,14 +436,15 @@ def attribute(
     steps: list[int],
     x_in: Tensor,
     target: Callable[[dict[int, Tensor]], Tensor],
+    nl: NormLin = FROZEN,
 ) -> dict[str, Any]:
     """Exact decomposition of target(LRM) into per-leaf, per-position contributions + b_eff."""
     lv = Leaves.actual(fz, steps, x_in).requires_grad_()
-    out = lrm_forward(parts, fz, lv, steps)
+    out = lrm_forward(parts, fz, lv, steps, nl=nl)
     j = target(out)
     j.backward()
     with torch.no_grad():
-        b_eff = target(lrm_forward(parts, fz, lv.zeros_like(), steps))
+        b_eff = target(lrm_forward(parts, fz, lv.zeros_like(), steps, nl=nl))
 
     def contrib(t: Tensor) -> Tensor:
         if t.grad is None:  # not on any path to the target (e.g. the prefix layer-17 MLP output)
@@ -400,7 +467,7 @@ def attribute(
 
 
 def total_effects(
-    parts: Parts, fz: Frozen, k: int, target: Callable[[dict[int, Tensor]], Tensor]
+    parts: Parts, fz: Frozen, k: int, target: Callable[[dict[int, Tensor]], Tensor], nl: NormLin = FROZEN
 ) -> tuple[Tensor, Tensor]:
     """Frozen attention + norms, live MLPs: per-position ⟨y, ∂J/∂y⟩ of every MLP output (prefix (B,L,Lp),
     step-k suffix (B,L,50)), i.e. the first-order total effect of scaling that output. Isolates what
@@ -411,7 +478,7 @@ def total_effects(
         x_in=fz.x[k].clone(),
         suf_mlp={k: [torch.zeros_like(y, requires_grad=True) for y in fz.suf_mlp[k]]},
     )
-    out = lrm_forward(parts, fz, lv, [k], live=True)
+    out = lrm_forward(parts, fz, lv, [k], live=True, nl=nl)
     target(out).backward()
 
     def te(d: Tensor, y: Tensor) -> Tensor:
