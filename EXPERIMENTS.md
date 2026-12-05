@@ -243,7 +243,7 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 
 ## T050 circuit tracing 2단계: 충실도 관문 (VGI-102 RTX 4090 GPU 1·2, 2026-12-05)
 - 코드 lrm_tc.py (MLP → transcoder, active set·ε 고정, feature scale 로 TE = a·∂J/∂a), phase2.py, tc_hooks.py + closed_loop.py (common.load_policy 에 SC_TC_REPLACE). 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase2/ (README.md, run1/, closed_loop/). ≈ 1.1 GPU-h (관문 9분 × 2 GPU, closed-loop 4 run 약 47분).
-- obs 8개 (suite 별 2), k = 0·9, J = 그리퍼·z. 정확성 ≤ 3e-6. 몫 (full): VLM feature 0.32–0.35, 동작 담당 0.43–0.46, error 0.07, 입력 0.12–0.18.
+- obs 8개 (suite 별 2), k = 0·9, J = chunk 첫 action 의 그리퍼·z velocity. 정확성 ≤ 3e-6. 몫 (full): VLM feature 0.32–0.35, 동작 담당 0.43–0.46, error 0.07, 입력 0.12–0.18.
 - 개입 (원래 fp32 π0.5 에서 feature 제거) vs 예측 TE, top-30 Spearman |·| median: full k0 **0.80** (Pearson 0.98, 부호 1.00, 비율 0.95), k9 **0.45** (Pearson 0.66, 부호 0.85); frozen 0.40 / 0.41. mid-30 (31–1000위): full 0.65 / 0.52.
 - open-loop 전체 교체 (error 없음): 동작 담당 cos 0.998, VLM 0.89, 전부 0.89. closed-loop Goal train10: 원래 97/100, 동작 담당 교체 97, VLM 교체 94, 전부 97.
 **판단**: keep (부분 통과) — k=0 관문 통과, k=9 미달 (효과 커서 1차 근사 약함). 3단계 그래프는 k=0 (앞쪽 step) 기준, 뒤 step 은 보조. top 노드는 거의 동작 담당 feature.
