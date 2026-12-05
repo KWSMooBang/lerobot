@@ -233,3 +233,10 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - 학습 에피소드 30/60/120: VLM 0.55/0.47/0.42, 동작 담당 FiLM 0.19/0.14/0.087.
 - 속도: 수집 0.06 s/frame, 학습 VLM 82 ms/step, 동작 담당 37 ms/step.
 **판단**: keep — 병목은 데이터 다양성 (step 아님). FiLM 유지 (끝 시점 18% 낮음, 주로 과적합 억제). 전체 학습은 전 에피소드 사용 + on-the-fly 수집이 필요. 승인 대기.
+
+## T049 circuit tracing 1단계: transcoder 35개 층 전체 (VGI-102 RTX 4090 GPU 1·2, 2026-12-05)
+- 코드 tc_train.py (수집하면서 학습, chunk 체크포인트, 두 GPU가 층 묶음 claim 으로 나눠 가져감). 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase1/full/ (README.md, summary.csv, <층>/tc.pt; 11GB). GPU 1 12:25–20:11, GPU 2 12:49–19:49 (다른 컨테이너 작업이 끝난 뒤 잠금 획득) ≈ 14.8 GPU-h.
+- 데이터: 네 suite (Spatial 427, Object 449, Goal 423, Long 374 ep), 평가 20 ep 제외, ep당 40 frame = 66,920 frame 한 번 통과. 16배, TopK 64, AuxK, FiLM (동작 담당).
+- 평가 nMSE: 동작 담당 0층 0.002, 1–13층 0.023–0.047, 14–16층 0.084–0.119, 17층 0.052. VLM 0층 0.039, 1–15층 0.24–0.41 (손목 카메라 0.25–0.51, cam1 0.18–0.33, text 0.19–0.40), 16층 0.025. dead: 동작 담당 0층 81%, VLM 16층 84%, 나머지 ≤ 13%.
+- smoke(T048) 대비: 동작 담당 12층 0.087 → 0.039, VLM 8층 0.42 → 0.33.
+**판단**: keep — 2단계(충실도 관문) 입력으로 사용. VLM 쪽 error 몫(nMSE ≈ 0.3)이 관문에서 문제인지 확인 필요.
