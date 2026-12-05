@@ -14,6 +14,7 @@ import json
 import os
 import random
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -616,6 +617,11 @@ def load_policy(
     env_cfg = LiberoEnvConfig(task=suite)
     policy = make_policy(cfg=cfg, env_cfg=env_cfg, pretrained_path=ckpt)
     policy.eval()
+    if spec := os.environ.get("SC_TC_REPLACE"):  # circuit tracing: MLPs -> transcoders (closed-loop check)
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "circuit"))
+        import tc_hooks
+
+        meta.update(tc_hooks.from_env(policy, spec))
     tokenizer = load_tokenizer()
     pre, post = make_pre_post_processors(
         policy_cfg=cfg,
