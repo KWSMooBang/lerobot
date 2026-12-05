@@ -248,3 +248,10 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - open-loop 전체 교체 (error 없음): 동작 담당 cos 0.998, VLM 0.89, 전부 0.89. closed-loop Goal train10: 원래 97/100, 동작 담당 교체 97, VLM 교체 94, 전부 97.
 **판단**: keep (부분 통과) — k=0 관문 통과, k=9 미달 (효과 커서 1차 근사 약함). 3단계 그래프는 k=0 (앞쪽 step) 기준, 뒤 step 은 보조. top 노드는 거의 동작 담당 feature.
 
+## T051 circuit tracing 2단계 보강: 엄밀 검증 + VLM 진단 (VGI-102 RTX 4090 GPU 1·2, 2026-12-06)
+- 코드 phase2b.py. 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase2b/ (README.md, run1/). ≈ 4.2 GPU-h (2.1 h × 2 GPU).
+- obs 12 (suite × 3, 무작위 frame), k = 0·4·9, 목표 20 (x·y·z·그리퍼 × chunk 위치 0·10·25·49 + 평균), VLM·동작 담당 따로 top-30 + mid-20, 원래 fp32 π0.5 에서 노드마다 한 번 제거.
+- 관문 top-30 Spearman |·| 중앙값 (full, 관측 bootstrap CI): 동작 담당 k0 **0.81** [0.79, 0.83], k4 **0.75**, k9 **0.51** [0.47, 0.58] → 통과; VLM **0.32 / 0.31 / 0.32** → 미달 (Pearson 0.57, 부호 0.83, 목표 종류와 무관). 상위 10개 함께 제거: 동작 담당 실제/예측합 0.93 / 0.78 / 0.40, VLM ≈ 0.5.
+- VLM 진단: VLM error 전부 제거 시 velocity 상대 변화 k0 0.44 / k4 0.69 / k9 0.94 (손목 카메라 0.27–0.70, text 0.22–0.55, 외부 카메라 0.06–0.20); 선형 예측과 상관 0.7. error 에너지 몫 vs 영향 몫: text 12% vs 32%, 손목 48% vs 52%, 외부 41% vs 16%.
+**판단**: keep — 동작 담당 그래프는 사용 가능 (k=0·4 우선), VLM feature 노드는 지금 LRM 으로 믿을 수 없음. 원인 후보 attention 패턴 (QK) 고정 → 다음: 원래 모델에서 attention 만 고정한 제거로 회복 여부 확인, VLM transcoder 보강 (손목 카메라·text).
+
