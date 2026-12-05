@@ -225,3 +225,11 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - 원래 gradient 와 Pearson (MLP 출력 total effect, 6 관측 × grip/z × step 0·9): prefix 노드 frozen 0.10 / massive-1 0.70 / massive-32 0.72 / full 0.72; 동작 담당 층 노드 0.35 / 0.69 / 0.92 / 0.96; 동작 담당 층×위치 0.43 / 0.71 / 0.93 / 0.95. massive-1 채널: prefix 674 (33/36곳), 동작 담당 364 (72/74곳).
 - b_eff/J 중앙값 frozen 0.03 → full 1.07 (RMSNorm 0차 동차성), Σ|A| 는 그대로 ≈ 5.
 **판단**: keep full — (b) massive-1 은 동작 담당 쪽에서 부족. full 은 구조상 norm 위치·토큰마다 크기 노드 하나 (b 의 일반화). A 는 "제거 시 1차 효과" 로 해석. 남은 병목은 attention 고정 (prefix 노드 0.72, 부호 72%) — QK 경로 처리 방식 결정 필요.
+
+## T048 circuit tracing 1단계 smoke: TopK transcoder (VLM 8층, 동작 담당 12층) (VGI-102 RTX 4090 GPU 1, 2026-12-05)
+- 코드 transcoder.py, tc_smoke.py. 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase1/ (README.md, smoke/). ≈1.2 GPU-h (첫 실행은 백그라운드 시간 제한으로 동작 담당 학습 중 중단, 재실행).
+- 데이터: 학습 120 ep × 25 frame, 평가 20 ep × 10 frame (겹치지 않음), bf16 추론 hook 의 (x̃, MLP 출력) 토큰 쌍, padding 제외. 16배, TopK 64, AuxK, 분산 정규화 MSE, 15k step × 4096.
+- 평가 nMSE: VLM 8층 0.42 (학습 0.18; cam1 0.28, cam2 0.56, text 0.39), 동작 담당 12층 FiLM 0.087 (학습 0.008), FiLM 없음 0.106. 평가 오차는 2.5k step 이후 정체·상승.
+- 학습 에피소드 30/60/120: VLM 0.55/0.47/0.42, 동작 담당 FiLM 0.19/0.14/0.087.
+- 속도: 수집 0.06 s/frame, 학습 VLM 82 ms/step, 동작 담당 37 ms/step.
+**판단**: keep — 병목은 데이터 다양성 (step 아님). FiLM 유지 (끝 시점 18% 낮음, 주로 과적합 억제). 전체 학습은 전 에피소드 사용 + on-the-fly 수집이 필요. 승인 대기.
