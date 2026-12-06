@@ -10,6 +10,7 @@ import json
 import sys
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -34,17 +35,23 @@ def key_group(lab: str) -> str:
     return "bos" if "<bos>" in lab else "text"
 
 
-def subgraph(g: dict, n_nodes: int = 36, n_edges: int = 80) -> dict:
-    """top feature/input nodes by influence (+ error/rest nodes they feed most) and the strongest edges among them."""
+def subgraph(g: dict, n_vlm: int = 14, n_ae: int = 14, n_in: int = 8, n_edges: int = 90) -> dict:
+    """balanced view: top VLM / action-expert feature nodes and inputs by |TE| (+ x_t), strongest edges among them."""
     nodes = {nd["id"]: nd for nd in g["nodes"]}
-    cand = sorted((nd for nd in g["nodes"] if nd["kind"] in ("feat", "in", "x")), key=lambda nd: -nd["influence"])
-    keep = {nd["id"] for nd in cand[:n_nodes]}
-    es = [e for e in g["edges"] if e["src"] in keep and (e["dst"] == "out" or e["dst"] in keep)]
+
+    def top(pred: Any, m: int) -> list:
+        return [nd["id"] for nd in sorted((nd for nd in g["nodes"] if pred(nd)), key=lambda nd: -abs(nd["te"]))[:m]]
+
+    keep = set(top(lambda nd: nd["kind"] == "feat" and nd["stream"] == "pre", n_vlm)
+               + top(lambda nd: nd["kind"] == "feat" and nd["stream"] == "suf", n_ae)
+               + top(lambda nd: nd["kind"] == "in", n_in) + top(lambda nd: nd["kind"] == "x", 1))
+    w = {(e["src"], e["dst"]): e["w"] for e in g["edges"]}  # pruned edges first, then fill from D
+    es = [dict(src=s_, dst=t_, w=v) for (s_, t_), v in w.items() if s_ in keep and (t_ == "out" or t_ in keep)]
+    es += [dict(src=i_, dst="out", w=nodes[i_]["d"]) for i_ in keep if (i_, "out") not in w]
     es.sort(key=lambda e: -abs(e["w"]))
     es = es[:n_edges]
-    used = {e["src"] for e in es} | {e["dst"] for e in es if e["dst"] != "out"}
     return dict(nodes=[{k: nodes[i][k] for k in ("id", "kind", "stream", "layer", "label", "te", "d", "te_explained",
-                                                  "influence", "top_pos", "group")} for i in sorted(used)],
+                                                  "influence", "top_pos", "group")} for i in sorted(keep)],
                 edges=es)
 
 
