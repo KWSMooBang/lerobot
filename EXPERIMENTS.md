@@ -263,3 +263,11 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - LRM vs attention 고정 진짜 gradient (transcoder Jacobian 차이만): VLM 0.40 / 0.35 / 0.38, 동작 담당 0.82 / 0.75 / 0.55. VLM 앞 층 feature 일수록 오차 큼 (층 0–4 상대 오차 3–5배).
 **판단**: keep — 원인 둘: (1) QK, 특히 동작 담당이 prefix 를 보는 attention 점수 (VLM feature 효과의 절반), (2) error ε 고정으로 빠지는 transcoder Jacobian. 비선형성은 아님. T050/T051 의 "k=9 는 1차 근사 약함" 정정 (원인 transcoder Jacobian). next: 노드 중요도를 진짜 모델 gradient × feature 방향으로 (이미 0.97–0.99 검증) 할지, LRM 에 attention 선형화 + error Jacobian 을 넣을지 사람 결정.
 
+## T053 circuit tracing 3단계 (A): 진짜 모델 gradient 로 attribution graph (VGI-102 RTX 4090 GPU 1·2, 2026-12-06)
+- 코드 graph_a.py (그래프), phase3_summary.py (요약). 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase3/ (README.md, run1/, run1_pos/). ≈ 0.4 GPU-h (12 분 × 2 GPU, smoke 포함).
+- 노드: (MLP 자리, feature, 영역) — VLM 은 cam1 / cam2 (손목) / text, 동작 담당은 action 50개 전체 — 중 |TE| 상위 500개 + 자리마다 error 노드·나머지 feature 노드 + 입력 token 상위 40 + 나머지 token + x_t. TE = a·W_dec·∂J/∂y (진짜 모델, 전부 live). edge = MLP 출력만 고정한 진짜 모델 (attention QK·OV, 노름 live) 의 직접 효과, 목표는 J 단위로 투영 (feature: Σ g_proj·a(x̃), error: Σ g·mlp(x̃) − Σ g_proj·a(x̃)). run1: phase2b 관측 0, 3, 6, 9 (네 suite) × k 0, 9 × grip/z/x@mean = 24 그래프. run1_pos: 위치 단위 노드, k0, grip/z = 8 그래프.
+- 충실도: 분해 identity TE = D + Σ edge 최대 상대 오차 ≤ 8e-5 (32 그래프). edge 실제 제거 대비 Spearman/Pearson k0 VLM→VLM 0.999/1.00, VLM→동작 0.997/0.97, 동작→동작 0.997/0.999; k9 0.999, 0.988, 0.87/0.84. 출력 직접 효과 Spearman 0.99–1.00.
+- 희소성: 상위 500 노드가 VLM |TE| 의 0.10 (k0) / 0.09 (k9), 동작 담당 0.49 / 0.44. 선택 feature 경로로 설명되는 몫 VLM 0.45 / 0.32 (범위 −0.54–0.86), 동작 담당 1.03 / 0.59. feature 출력이 가는 곳 (출력 / feature / error / 나머지) k0 0.42 / 0.23 / 0.22 / 0.12, k9 0.20 / 0.29 / 0.34 / 0.14. 위치 단위 노드: 커버 VLM 0.04, 동작 0.18, 설명 VLM 0.27, 동작 0.89.
+- VLM 효과 위치: 손목 카메라 0.46, text 0.41, 외부 카메라 0.13 (k9 text 0.55); 층 12–13 이 0.36. VLM 직접 효과 중 동작 담당 attention 경유 0.55. QK 이동은 동작 담당 14–17층 (k0 0.81), 대상 text 0.48 · <bos> 0.23 · 손목 카메라 0.22. 예: wine bottle 과제 z — VLM13 f31873 (손목 r8 c6) 이 동작 담당 L14 head 6 의 같은 patch attention 을 올림 (직접 효과 74% 가 이 QK 경로).
+**판단**: keep — 진짜 모델 gradient 그래프는 정확 (분해 identity, edge·출력 제거 검증 0.97–1.00) 해 T051/T052 의 충실도 문제를 해결. 그러나 VLM 회로는 희소하지 않음 (500 노드 커버 10%, feature 출력의 22–34% 가 transcoder error 로). 동작 담당 그래프는 compact (k0). next: VLM transcoder 개선 (error 몫 줄이기) 또는 상위 feature 해석 (손목 카메라 L12–13, text L15) / 사람 결정.
+
