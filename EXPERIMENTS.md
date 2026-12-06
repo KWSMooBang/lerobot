@@ -271,3 +271,12 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - VLM 효과 위치: 손목 카메라 0.46, text 0.41, 외부 카메라 0.13 (k9 text 0.55); 층 12–13 이 0.36. VLM 직접 효과 중 동작 담당 attention 경유 0.55. QK 이동은 동작 담당 14–17층 (k0 0.81), 대상 text 0.48 · <bos> 0.23 · 손목 카메라 0.22. 예: wine bottle 과제 z — VLM13 f31873 (손목 r8 c6) 이 동작 담당 L14 head 6 의 같은 patch attention 을 올림 (직접 효과 74% 가 이 QK 경로).
 **판단**: keep — 진짜 모델 gradient 그래프는 정확 (분해 identity, edge·출력 제거 검증 0.97–1.00) 해 T051/T052 의 충실도 문제를 해결. 그러나 VLM 회로는 희소하지 않음 (500 노드 커버 10%, feature 출력의 22–34% 가 transcoder error 로). 동작 담당 그래프는 compact (k0). next: VLM transcoder 개선 (error 몫 줄이기) 또는 상위 feature 해석 (손목 카메라 L12–13, text L15) / 사람 결정.
 
+## T054 circuit tracing 4단계: 그래프 주요 feature 해석 (VGI-102 RTX 4090 GPU 1·2, 2026-12-07)
+- 코드 feat_interp.py. 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase4/ (README.md, run1/: cards.json, labels.json, montages/). ≈ 0.35 GPU-h (10 분 × 2 GPU, smoke 포함).
+- T053 그래프 24개에서 Σ|TE| 상위 feature: VLM 40, 동작 담당 30 (29개가 0층) + 1–16층 15 = 85개. 데이터 4,012 frame (suite별 100 에피소드 × 10 frame + 그래프 관측 4), 배포 정책 (bf16) 에 hook, TopK 로 활성 계산. 손목/외부 카메라 patch 지도, token, 진행도·집게 폭·step 별 velocity 상관을 보고 손으로 이름 붙임 (clear / partial / unclear).
+- 두 종류: dense (영역 token 30–70% 에서 늘 켜짐, 값 변화가 효과) 가 VLM 상위 10개 전부, VLM Σ|TE| 의 78%, 동작 담당 96%. sparse (드묾, 뜻 분명) 는 feature 당 Σ|TE| 0.04–0.08.
+- VLM text 23개: sparse 는 동사 (put/place/pick/push, 13·15층 7개), 'bottle', 'drawer', 'soup', 'wine bottle on the rack' 구절, 위치 단어, <bos>. State 숫자 feature 는 없음. VLM 손목 카메라 17개: f31873 = 집게 바로 앞 (물체가 잡기 위치에 들어올 때), f4041 = 집게 앞 그릇 테두리, f15337 = 그릇을 든 채 앞의 접시, f11217·f20078 = 접근 초기 넓은 시야 (진행도 −0.48), f13446·f1934 = libero_10 어두운 탁자 (장면 식별); 5개는 가장자리로 불분명. 외부 카메라 feature 없음.
+- 동작 담당: 0층 dense 들은 입력 noisy action 의 한 축을 읽음 (step 갈수록 작아짐, 마지막 step velocity 와 gripper −0.61, z −0.52/+0.51 등). 14–16층 velocity 축 feature, AE17 f11146 은 마지막 step 전용. sparse: 와인병 운반 (AE7 f5125, AE1 f9704; rx −0.53), 그릇 운반 3개, 작은 물체가 집게 사이 (잡기 직전).
+- 확신도: VLM clear 20 / partial 9 / unclear 11, 동작 담당 7 / 38 / 0.
+**판단**: keep — sparse feature 는 뜻이 깔끔하지만 그래프의 큰 노드는 dense 상시 feature 라 "넓은 영역·action 축" 수준의 뜻만 붙음. 읽기 쉬운 회로에는 dense feature 를 변화 원인별로 묶거나 쪼개는 사전이 필요. next: 사람 결정 (closed-loop 개입으로 sparse feature 뜻 확인 / dense feature 분해 / transcoder 개선).
+
