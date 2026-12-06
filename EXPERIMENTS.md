@@ -246,7 +246,7 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - obs 8개 (suite 별 2), k = 0·9, J = chunk 첫 action 의 그리퍼·z velocity. 정확성 ≤ 3e-6. 몫 (full): VLM feature 0.32–0.35, 동작 담당 0.43–0.46, error 0.07, 입력 0.12–0.18.
 - 개입 (원래 fp32 π0.5 에서 feature 제거) vs 예측 TE, top-30 Spearman |·| median: full k0 **0.80** (Pearson 0.98, 부호 1.00, 비율 0.95), k9 **0.45** (Pearson 0.66, 부호 0.85); frozen 0.40 / 0.41. mid-30 (31–1000위): full 0.65 / 0.52.
 - open-loop 전체 교체 (error 없음): 동작 담당 cos 0.998, VLM 0.89, 전부 0.89. closed-loop Goal train10: 원래 97/100, 동작 담당 교체 97, VLM 교체 94, 전부 97.
-**판단**: keep (부분 통과) — k=0 관문 통과, k=9 미달 (효과 커서 1차 근사 약함). 3단계 그래프는 k=0 (앞쪽 step) 기준, 뒤 step 은 보조. top 노드는 거의 동작 담당 feature.
+**판단**: keep (부분 통과) — k=0 관문 통과, k=9 미달 (효과 커서 1차 근사 약함 → T052 정정: 원인은 하류 transcoder Jacobian). 3단계 그래프는 k=0 (앞쪽 step) 기준, 뒤 step 은 보조. top 노드는 거의 동작 담당 feature.
 
 ## T051 circuit tracing 2단계 보강: 엄밀 검증 + VLM 진단 (VGI-102 RTX 4090 GPU 1·2, 2026-12-06)
 - 코드 phase2b.py. 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase2b/ (README.md, run1/). ≈ 4.2 GPU-h (2.1 h × 2 GPU).
@@ -254,4 +254,12 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - 관문 top-30 Spearman |·| 중앙값 (full, 관측 bootstrap CI): 동작 담당 k0 **0.81** [0.79, 0.83], k4 **0.75**, k9 **0.51** [0.47, 0.58] → 통과; VLM **0.32 / 0.31 / 0.32** → 미달 (Pearson 0.57, 부호 0.83, 목표 종류와 무관). 상위 10개 함께 제거: 동작 담당 실제/예측합 0.93 / 0.78 / 0.40, VLM ≈ 0.5.
 - VLM 진단: VLM error 전부 제거 시 velocity 상대 변화 k0 0.44 / k4 0.69 / k9 0.94 (손목 카메라 0.27–0.70, text 0.22–0.55, 외부 카메라 0.06–0.20); 선형 예측과 상관 0.7. error 에너지 몫 vs 영향 몫: text 12% vs 32%, 손목 48% vs 52%, 외부 41% vs 16%.
 **판단**: keep — 동작 담당 그래프는 사용 가능 (k=0·4 우선), VLM feature 노드는 지금 LRM 으로 믿을 수 없음. 원인 후보 attention 패턴 (QK) 고정 → 다음: 원래 모델에서 attention 만 고정한 제거로 회복 여부 확인, VLM transcoder 보강 (손목 카메라·text).
+
+## T052 circuit tracing 2c: VLM feature 예측 실패 원인 분해 (VGI-102 RTX 4090 GPU 1·2, 2026-12-06)
+- 코드 phase2c.py (원래 모델 재구현 `run_var`: attention 패턴 고정 옵션, prefix 재사용, MLP 출력 gradient leaf). 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase2c/ (README.md, run1/). ≈ 2.8 GPU-h (1.4 h × 2 GPU).
+- T051 의 관측·목표·노드 그대로. 원래 fp32 π0.5 에서 attention 패턴 live / VLM 만 고정 / 동작 담당만 고정 / 둘 다 고정 각각의 1차 gradient 예측과 (고정) 실제 제거. 재구현 차이 0, T051 제거 재현 1e-16.
+- VLM top-30, 실제 제거와 Spearman (k0/k4/k9): 진짜 gradient **0.97 / 0.97 / 0.97** (Pearson 0.99), VLM attention 고정 0.93–0.94, 동작 담당 attention 고정 0.67–0.73, 둘 다 0.67–0.71, LRM 0.31–0.32. 동작 담당 노드: 진짜 gradient 0.99 / 0.99 / 0.98, LRM 0.81 / 0.75 / 0.51.
+- QK 몫 (Σ|grad_live − grad_fixall| / Σ|grad_live|): VLM 노드 0.51 / 0.50 / 0.45 (동작 담당 attention 0.48–0.43, VLM self-attention 0.10–0.11), 동작 담당 노드 0.02–0.07.
+- LRM vs attention 고정 진짜 gradient (transcoder Jacobian 차이만): VLM 0.40 / 0.35 / 0.38, 동작 담당 0.82 / 0.75 / 0.55. VLM 앞 층 feature 일수록 오차 큼 (층 0–4 상대 오차 3–5배).
+**판단**: keep — 원인 둘: (1) QK, 특히 동작 담당이 prefix 를 보는 attention 점수 (VLM feature 효과의 절반), (2) error ε 고정으로 빠지는 transcoder Jacobian. 비선형성은 아님. T050/T051 의 "k=9 는 1차 근사 약함" 정정 (원인 transcoder Jacobian). next: 노드 중요도를 진짜 모델 gradient × feature 방향으로 (이미 0.97–0.99 검증) 할지, LRM 에 attention 선형화 + error Jacobian 을 넣을지 사람 결정.
 
