@@ -622,6 +622,11 @@ def load_policy(
         import tc_hooks
 
         meta.update(tc_hooks.from_env(policy, spec))
+    if spec := os.environ.get("SC_FEAT_EDIT"):  # circuit tracing: closed-loop feature ablate / scale / clamp
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "circuit"))
+        import tc_hooks
+
+        meta.update(tc_hooks.edit_from_env(policy, spec))
     tokenizer = load_tokenizer()
     pre, post = make_pre_post_processors(
         policy_cfg=cfg,
