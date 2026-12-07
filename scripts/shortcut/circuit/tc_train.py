@@ -154,6 +154,7 @@ def main() -> None:
     ap.add_argument("--droid-eval-eps", type=int, default=100, help="droid: eval episodes drawn from --droid-eval")
     ap.add_argument("--droid-ext2-frac", type=float, default=0.5, help="droid: share of exterior_2 frames")
     ap.add_argument("--droid-train-eps", type=int, default=0, help="droid: random subset of training episodes")
+    ap.add_argument("--droid-stride", type=int, default=15, help="droid: every Nth non-idle frame (0: --frames-per-ep)")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -230,9 +231,9 @@ def droid_setup(args: Any) -> tuple:
     rng_ = lambda s: tuple(int(x) for x in s.split("-"))  # noqa: E731
     table, info = tc_data.frame_table()
     tr = tc_data.pick_frames(table, info, rng_(args.droid_train), args.frames_per_ep, args.seed,
-                             args.droid_train_eps, args.droid_ext2_frac)
+                             args.droid_train_eps, args.droid_ext2_frac, args.droid_stride)
     ev = tc_data.pick_frames(table, info, rng_(args.droid_eval), args.eval_frames, args.seed + 1,
-                             args.droid_eval_eps, args.droid_ext2_frac)
+                             args.droid_eval_eps, args.droid_ext2_frac, args.droid_stride)
     if not ev:
         raise SystemExit(f"no eval frames in {args.droid_eval} (downloaded?)")
     perm = np.random.default_rng(args.seed).permutation(len(tr))

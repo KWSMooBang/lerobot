@@ -78,10 +78,20 @@ def frame_table(root: str = dc.DROID_ROOT) -> tuple[Any, dict[int, dict[str, Any
 
 
 def pick_frames(
-    table: Any, info: dict, ep_range: tuple[int, int], per_ep: int, seed: int, n_eps: int = 0, ext2_frac: float = 0.5
+    table: Any,
+    info: dict,
+    ep_range: tuple[int, int],
+    per_ep: int,
+    seed: int,
+    n_eps: int = 0,
+    ext2_frac: float = 0.5,
+    stride: int = 0,
 ) -> list[tuple[int, int, str, str]]:
-    """[(episode, frame, camera key 'ext1'/'ext2', instruction)]: per_ep evenly spaced non-idle frames of each
-    successful instructed episode in ep_range (n_eps > 0: a random subset of episodes)."""
+    """[(episode, frame, camera key 'ext1'/'ext2', instruction)] from the non-idle frames of each successful
+    instructed episode in ep_range (n_eps > 0: a random subset of episodes).
+    stride > 0: every `stride`-th non-idle frame from a random offset in [0, stride) (15 = 1 s = one chunk, so
+    consecutive picks predict non-overlapping action chunks; episodes contribute in proportion to their length).
+    stride 0: `per_ep` evenly spaced frames."""
     rng = np.random.default_rng(seed)
     eps = sorted(e for e, v in info.items() if ep_range[0] <= e <= ep_range[1] and v["success"] and v["instrs"])
     if n_eps and len(eps) > n_eps:
@@ -90,7 +100,11 @@ def pick_frames(
     out = []
     for e, g in sub.groupby("episode_index", sort=True):
         fr = g["frame_index"].to_numpy()
-        for f in fr[np.linspace(0, len(fr) - 1, min(per_ep, len(fr))).round().astype(int)]:
+        if stride:
+            sel = fr[int(rng.integers(stride)) :: stride]
+        else:
+            sel = fr[np.linspace(0, len(fr) - 1, min(per_ep, len(fr))).round().astype(int)]
+        for f in sel:
             cam = "ext2" if rng.random() < ext2_frac else "ext1"
             ins = info[e]["instrs"][rng.integers(len(info[e]["instrs"]))]
             out.append((int(e), int(f), cam, ins))
