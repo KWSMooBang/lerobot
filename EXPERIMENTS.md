@@ -289,3 +289,21 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - feature 가 실제로 켜졌는지 확인: grasp zone 손목 token 36%, 와인병 운반 AE7 f5125 rack 과제 action token 18% (cabinet 과제 6%). 'drawer' f14597 은 Goal drawer 과제에서 거의 안 켜짐 (최대 6.6 / 17), 작은 물체 정렬 AE 도 약함 (최대 10) → 이 둘은 약한 검증.
 **판단**: keep — feature 방향은 무작위보다 행동에 더 영향이 있고 rack 구절 방향은 크기에 비례해 팔을 rack 쪽으로 끌지만, 이름 붙은 feature 하나 (또는 작은 묶음) 는 병목이 아님: 지워도 성공률 그대로, 고정해도 뜻이 강제되지 않음 (자연 최대의 6–18배에서도 목표 물체·위치 불변, 그 전에 행동이 망가짐). T053 의 분산적 VLM 효과와 일치 → 과제 선택은 여러 feature 에 중복 저장. next: 사람 결정 (feature 묶음 단위 개입 — 예: 두 지시문 사이 feature 차이 전체로 steering / DROID 세션 결과 비교).
 
+
+## T060 DROID 준비: pi05_droid 로더 + DROID 앞 500 에피소드 (VGI-102 RTX 4090 GPU 0, 2026-12-07)
+- 코드 scripts/shortcut/droid/{droid_common.py (로더·frame 도구), download.py, norm_stats.json}. T017 (e4b9769f, 어느 branch 에도 없음) 의 DROID 입력 규약 (openpi norm stats q99+1e-6 = openpi quantile 산식, state·action 8차원, base = exterior_1_left, left_wrist = wrist_left, right_wrist 없음 → −1 + mask False, resize_with_pad 224) 을 옮김. e4b9769f 는 로컬 branch exp/sc-droid-keep 으로만 보존 (원격 push 안 함).
+- 체크포인트 lerobot/pi05_droid rev 72824c0a (로컬 HF 캐시). openpi JAX gs://openpi-assets/checkpoints/pi05_droid 12.4 GB → /data0/woosung/envs/openpi_cache (md5 전부 GCS 와 일치). 데이터 lerobot/droid_1.0.1 앞 500 에피소드 (meta 가 가리키는 파일만) → /data0/woosung/datasets/VLA-shortcut-exps/droid/droid_1.0.1, 3.0 GB, 영상까지 있는 에피소드 514개 / 153,300 frame.
+- 버그 2개 수정: (1) HF_HUB_OFFLINE 에서 PI05Policy.from_pretrained("lerobot/pi05_droid") 는 캐시에 refs/main 이 없어 경고만 내고 무작위 가중치로 동작 → snapshot 경로로 로드 + 체크포인트 텐서와 비교 검사 (check_weights_loaded). (2) data parquet 하나 ≈1,100 에피소드 > 받은 영상 범위 → 모든 카메라 영상이 있는 에피소드만 사용.
+**판단**: keep — 로더 동작 (smoke: chunk 15×8, 0.5 s / batch 2, 9.5 GB). 다음 T061.
+
+## T061 DROID 관문: LeRobot 변환본 vs openpi JAX + open-loop 정확도 (VGI-102 RTX 4090 GPU 0, 2026-12-07)
+- 코드 openloop.py, parity_jax.py (openpi env 215abfb), parity_summary.py. 결과 /outputs/VLA-shortcut-exps/analysis/droid/t061_openloop/ (README.md). ≈ 0.25 GPU-h.
+- 변환본 vs JAX: 같은 50 frame × noise 4개, 같은 224² 입력·같은 noise. 평균 제곱 차이 (openpi 정규화 공간, 관절 7 × 15 step) bf16 1.4e-4, fp32 2.8e-4, bf16 vs fp32 3.6e-4 vs noise 흔들림 0.078 (JAX) / 0.079 (fp32) → 비율 중앙값 0.001. gripper 판단 100% 일치, prompt token (state bin 포함) 50/50 동일. 5–9 frame 의 일부 step 이 크게 갈리지만 bf16 vs fp32 도 같은 frame 에서 갈림 (수치 민감).
+- open-loop (bf16, 성공 에피소드 200개 × 5 frame = 1,000 frame, 38 building, noise 4개): 오차 평균 0.059 / 중앙값 0.022, noise 흔들림 0.048, 속도 0 기준 0.124, 직전 action 유지 0.105, chunk cosine 0.78, gripper 판단 일치 첫 step 96.1% / chunk 94.2%. building 별 0.008–0.13.
+**판단**: keep (통과) — 변환본은 JAX 와 사실상 같고 open-loop 예측은 기준의 절반·자기 noise 흔들림 수준. 학습 데이터 안 frame 일 가능성이 높아 일반화 측정은 아님. LIBERO 파이프라인 (PI05Policy + hook) 을 DROID 에 그대로 쓸 수 있음.
+
+## T062 범용 모델은 지시문을 듣는가: 지시문만 바꾸기 (open-loop, VGI-102 RTX 4090 GPU 0, 2026-12-07)
+- 코드 instr_cf.py. 결과 /outputs/VLA-shortcut-exps/analysis/droid/t062_instr_cf/ (README.md, run1/). ≈ 0.2 GPU-h.
+- 450 frame (150 에피소드 × 3, 31 building), 같은 관찰·같은 noise 4개에 task 문장만 바꿈: para (다른 annotator 같은 뜻), same_bld (같은 building 다른 task), other (다른 building), empty. 지표: orig 예측과 차이 d ÷ noise 흔들림 (0.045), 정답 demo 오차 (orig 0.061), gripper 판단 바뀜 (noise 만: 6.2%).
+- para: d/spread 중앙값 0.01, 오차 그대로 (+0.000), flip 1.0%. empty: 0.17, 오차 0.081 (+0.020, 74% frame 에서 나빠짐), flip 4.3%. same_bld: 0.37 (q75 1.6, q90 7.6, 16% frame 에서 noise 의 3배 이상), 오차 0.100 (+0.040, 82%), flip 7.5%. other: 0.37 (q90 6.5, 17%), 오차 0.104 (+0.043, 78%), flip 6.3%. 진행도 (앞·가운데·뒤) 별로 비슷. 가장 큰 예는 noise 의 781배 (teacup → plate pour).
+**판단**: keep — pi05_droid 는 지시문 뜻을 읽고 (바꿔 쓰기 무시, 다른 task 면 demo 와 65–70% 더 어긋남) 행동에 반영. 다만 효과는 꼬리가 무거워 중앙 frame 에선 noise 의 1/3, 약 1/6 frame 에서만 크게 갈림. 같은 building / 다른 building 효과 같음 (장면과 안 맞는 지시도 무시하지 않음). LIBERO 결과는 closed-loop 라 직접 비교 불가 → next 후보: 같은 지표를 pi05lib LIBERO frame 에서 측정 (≈0.1 GPU-h) / AE→지시문 attention head (T038 반복) / 범위 (b) transcoder (사람 결정).
