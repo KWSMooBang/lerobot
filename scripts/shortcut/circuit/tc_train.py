@@ -148,164 +148,225 @@ def main() -> None:
     ap.add_argument("--max-frames", type=int, default=0, help="debug: cap the training frames")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out-root", default=os.environ.get("SC_OUT_ROOT", "/outputs/VLA-shortcut-exps"))
+    ap.add_argument("--data", default="libero", choices=["libero", "droid"])
+    ap.add_argument("--droid-train", default="0-19999", help="droid: training episode range a-b")
+    ap.add_argument("--droid-eval", default="90000-90999", help="droid: held-out episode range a-b")
+    ap.add_argument("--droid-eval-eps", type=int, default=100, help="droid: eval episodes drawn from --droid-eval")
+    ap.add_argument("--droid-ext2-frac", type=float, default=0.5, help="droid: share of exterior_2 frames")
+    ap.add_argument("--droid-train-eps", type=int, default=0, help="droid: random subset of training episodes")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     os.environ["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
 
     import torch
-    from collect import dataset_source, episode_table, gpu_lock, resolve_model
-    from tc_smoke import pick_episodes
-    from torch.utils.data import DataLoader, Subset
-    from transcoder import TCConfig, Transcoder
-
-    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    from collect import gpu_lock
 
     def log(msg: str) -> None:
         print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
     with ExitStack() as stack:
         gpu_lock(stack, [args.gpu], allow_any=True)  # GPUs 1, 2: explicit instruction for this task
-        from common import load_policy
-
-        table = episode_table(Path(args.out_root))
-        _tr, ev_eps = pick_episodes(table, 120, args.n_eval_eps, args.seed)  # same eval set as the smoke
-        tr_eps = sorted(set(table["episode_index"].tolist()) - set(ev_eps))
-        m = resolve_model(args.model, Path(args.out_root))
-        policy, pre, *_ = load_policy("pi05", m["ckpt"], "libero_spatial", 10, "cuda", m["adapter"])
-        repo, root, rev = dataset_source(Path(args.out_root))
-        ds = LeRobotDataset(repo, root=root, revision=rev)
-        cols = ds.hf_dataset.select_columns(["episode_index", "frame_index"]).to_pandas()
-
-        def frames_of(eps: list[int], n: int) -> list[int]:
-            picks: list[int] = []
-            sub = cols[cols["episode_index"].isin(eps)]
-            for _e, grp in sub.groupby("episode_index"):
-                ii = grp.index.to_numpy()
-                picks += ii[np.linspace(0, len(ii) - 1, min(n, len(ii))).round().astype(int)].tolist()
-            return picks
-
-        train_frames = np.random.default_rng(args.seed).permutation(frames_of(tr_eps, args.frames_per_ep)).tolist()
-        if args.max_frames:
-            train_frames = train_frames[: args.max_frames]
-        eval_frames = frames_of(ev_eps, args.eval_frames)
-        meta = dict(train_episodes=len(tr_eps), eval_episodes=ev_eps, train_frames=len(train_frames),
-                    eval_frames=len(eval_frames), suites=table.set_index("episode_index").loc[tr_eps, "suite"]
-                    .value_counts().to_dict(), args=vars(args), model={k: str(v) for k, v in m.items()},
-                    gpu=torch.cuda.get_device_name(0))
+        if args.data == "droid":
+            policy, pre, train_frames, eval_frames, loader, meta = droid_setup(args)
+        else:
+            policy, pre, train_frames, eval_frames, loader, meta = libero_setup(args)
+        meta["gpu"] = torch.cuda.get_device_name(0)
         (out / f"meta_gpu{args.gpu}.json").write_text(json.dumps(meta, indent=1, default=str))
-        log(f"train frames {len(train_frames)} from {len(tr_eps)} episodes, eval frames {len(eval_frames)}")
-
-        def loader(idx: list[int]) -> Any:
-            return DataLoader(Subset(ds, idx), batch_size=args.batch, num_workers=8)
-
-        claims = out / "claims"
-        claims.mkdir(exist_ok=True)
-        for fam, layers in parse_groups(args.groups):
-            names = [f"{fam}{L:02d}" for L in layers]
-            if all((out / n / "tc.pt").exists() for n in names):
-                log(f"group {names}: done, skip")
-                continue
-            # shared work queue between GPU processes: a group belongs to the first GPU that claims it
-            cl = claims / f"{fam}_{'-'.join(map(str, layers))}"
-            try:
-                fd = os.open(cl, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, str(args.gpu).encode())
-                os.close(fd)
-            except FileExistsError:
-                if cl.read_text().strip() != str(args.gpu):
-                    log(f"group {names}: claimed by GPU {cl.read_text().strip()}, skip")
-                    continue
-            col = Collector(policy, fam, layers)
-            col.pre = pre
-            chunk = args.chunk_frames or (2000 if fam == "pg" else 1000)
-            n_chunks = (len(train_frames) + chunk - 1) // chunk
-            ev = col.run(loader(eval_frames))
-            ev_var = {L: ev[L]["y"].float().var(0).sum() for L in layers}
-            d_model = ev[layers[0]]["x"].shape[1]
-            tcs: dict[int, Any] = {}
-            opts: dict[int, Any] = {}
-            start = 0
-            for L, n in zip(layers, names, strict=True):
-                cfg = TCConfig(d_model, d_model, args.expansion * d_model, args.k, film=(fam == "ae"))
-                tcs[L] = Transcoder(cfg, seed=args.seed).cuda()
-                opts[L] = torch.optim.Adam(tcs[L].parameters(), lr=args.lr)
-                ck = out / n / "ckpt.pt"
-                if ck.exists():
-                    s = torch.load(ck, map_location="cuda")
-                    tcs[L].load_state_dict(s["tc"])
-                    opts[L].load_state_dict(s["opt"])
-                    start = s["chunks_done"]
-            log(f"group {names}: {n_chunks} chunks of {chunk} frames, resume at chunk {start}")
-            steps_done = {L: 0 for L in layers}
-            for c in range(start, n_chunks):
-                t0 = time.time()
-                idx = train_frames[c * chunk : (c + 1) * chunk]
-                data = col.run(loader(idx))
-                t_col = time.time() - t0
-                prog = c / n_chunks
-                row: dict[str, Any] = dict(chunk=c, frames=len(idx), sec_collect=t_col)
-                for L, n in zip(layers, names, strict=True):
-                    tc, opt, d = tcs[L], opts[L], data[L]
-                    if c == 0:
-                        sub = torch.randperm(d["x"].shape[0])[:200_000]
-                        tc.init_stats(d["x"][sub].cuda(), d["y"][sub].cuda())
-                    x, y = d["x"].pin_memory(), d["y"].pin_memory()
-                    tt = d["t"] if "t" in d else None
-                    perm = torch.randperm(x.shape[0])
-                    nb = x.shape[0] // args.bs
-                    acc = []
-                    for b in range(nb):
-                        frac = prog + (b / nb) / n_chunks
-                        g_step = c * nb + b
-                        lr = args.lr * min(1.0, (g_step + 1) / 300) * min(1.0, (1 - frac) / 0.3)
-                        for pg_ in opt.param_groups:
-                            pg_["lr"] = lr
-                        ii = perm[b * args.bs : (b + 1) * args.bs]
-                        loss, mm = tc.loss(x[ii].cuda(non_blocking=True), y[ii].cuda(non_blocking=True),
-                                           None if tt is None else tt[ii].cuda(non_blocking=True))
-                        opt.zero_grad(set_to_none=True)
-                        loss.backward()
-                        opt.step()
-                        acc.append(mm["nmse"])
-                    steps_done[L] += nb
-                    row[f"{n}_train_nmse"] = float(np.mean(acc))
-                    row[f"{n}_dead"] = mm["dead_frac"]
-                    row["lr"] = lr
-                    if (c + 1) % args.eval_every == 0 or c + 1 == n_chunks:
-                        e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"))
-                        row[f"{n}_eval_nmse"] = float(e["se"].mean() / ev_var[L])
-                    if (c + 1) % args.ckpt_every == 0 and c + 1 < n_chunks:
-                        (out / n).mkdir(parents=True, exist_ok=True)
-                        tmp = out / n / "ckpt.pt.tmp"
-                        torch.save({"tc": tc.state_dict(), "opt": opt.state_dict(), "chunks_done": c + 1}, tmp)
-                        tmp.replace(out / n / "ckpt.pt")
-                del data
-                row["sec"] = time.time() - t0
-                with open(out / f"log_{fam}_{'-'.join(map(str, layers))}.jsonl", "a") as f:
-                    f.write(json.dumps(row) + "\n")
-                log(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()}))
-            for L, n in zip(layers, names, strict=True):
-                tc = tcs[L]
-                e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"))
-                res: dict[str, Any] = dict(layer=n, eval_nmse=float(e["se"].mean() / ev_var[L]),
-                                           l0=float(e["l0"].float().mean()), dead_frac=float(
-                                               (tc.since_fired > tc.cfg.dead_tokens).float().mean()),
-                                           n_train_frames=len(train_frames))
-                if fam == "pg":
-                    gg = ev[L]["g"].long()
-                    res["eval_nmse_by_group"] = {GROUP_NAMES[g]: float(e["se"][gg == g].mean() / ev_var[L])
-                                                 for g in gg.unique().tolist()}
-                else:
-                    tv = ev[L]["t"]
-                    res["eval_nmse_by_t"] = {f"{v:.1f}": float(e["se"][tv == v].mean() / ev_var[L])
-                                             for v in sorted(set(tv.tolist()))}
-                tc.save(out / n, {"result": res})
-                (out / n / "ckpt.pt").unlink(missing_ok=True)
-                log(f"{n} final {json.dumps(res)}")
-            del tcs, opts, ev
-            torch.cuda.empty_cache()
+        log(f"train frames {len(train_frames)} ({meta['train_episodes']} episodes), eval frames {len(eval_frames)}")
+        train_group_loop(args, out, policy, pre, train_frames, eval_frames, loader, log)
     log("all groups done")
+
+
+def libero_setup(args: Any) -> tuple:
+    from collect import dataset_source, episode_table, resolve_model
+    from common import load_policy
+    from tc_smoke import pick_episodes
+    from torch.utils.data import DataLoader, Subset
+
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    table = episode_table(Path(args.out_root))
+    _tr, ev_eps = pick_episodes(table, 120, args.n_eval_eps, args.seed)  # same eval set as the smoke
+    tr_eps = sorted(set(table["episode_index"].tolist()) - set(ev_eps))
+    m = resolve_model(args.model, Path(args.out_root))
+    policy, pre, *_ = load_policy("pi05", m["ckpt"], "libero_spatial", 10, "cuda", m["adapter"])
+    repo, root, rev = dataset_source(Path(args.out_root))
+    ds = LeRobotDataset(repo, root=root, revision=rev)
+    cols = ds.hf_dataset.select_columns(["episode_index", "frame_index"]).to_pandas()
+
+    def frames_of(eps: list[int], n: int) -> list[int]:
+        picks: list[int] = []
+        sub = cols[cols["episode_index"].isin(eps)]
+        for _e, grp in sub.groupby("episode_index"):
+            ii = grp.index.to_numpy()
+            picks += ii[np.linspace(0, len(ii) - 1, min(n, len(ii))).round().astype(int)].tolist()
+        return picks
+
+    train_frames = np.random.default_rng(args.seed).permutation(frames_of(tr_eps, args.frames_per_ep)).tolist()
+    if args.max_frames:
+        train_frames = train_frames[: args.max_frames]
+    eval_frames = frames_of(ev_eps, args.eval_frames)
+    meta = dict(train_episodes=len(tr_eps), eval_episodes=ev_eps, train_frames=len(train_frames),
+                eval_frames=len(eval_frames), suites=table.set_index("episode_index").loc[tr_eps, "suite"]
+                .value_counts().to_dict(), args=vars(args), model={k: str(v) for k, v in m.items()})
+
+    def loader(idx: list[int]) -> Any:
+        return DataLoader(Subset(ds, idx), batch_size=args.batch, num_workers=8)
+
+    return policy, pre, train_frames, eval_frames, loader, meta
+
+
+def droid_setup(args: Any) -> tuple:
+    """pi05_droid (bf16, openpi stats) + DROID frames (scripts/shortcut/droid/tc_data.py). Training frames are
+    indices 0..N−1 into the train picks, eval frames are indices N.. (the held-out picks)."""
+    sys.path.insert(0, str(SHORTCUT / "droid"))
+    import droid_common as dc
+    import tc_data
+    from torch.utils.data import ConcatDataset, DataLoader, Subset
+
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    rng_ = lambda s: tuple(int(x) for x in s.split("-"))  # noqa: E731
+    table, info = tc_data.frame_table()
+    tr = tc_data.pick_frames(table, info, rng_(args.droid_train), args.frames_per_ep, args.seed,
+                             args.droid_train_eps, args.droid_ext2_frac)
+    ev = tc_data.pick_frames(table, info, rng_(args.droid_eval), args.eval_frames, args.seed + 1,
+                             args.droid_eval_eps, args.droid_ext2_frac)
+    if not ev:
+        raise SystemExit(f"no eval frames in {args.droid_eval} (downloaded?)")
+    perm = np.random.default_rng(args.seed).permutation(len(tr))
+    tr = [tr[i] for i in perm]
+    if args.max_frames:
+        tr = tr[: args.max_frames]
+    eps = sorted({p[0] for p in tr} | {p[0] for p in ev})
+    ds = LeRobotDataset(dc.DROID_REPO, root=dc.DROID_ROOT, episodes=eps)
+    both = ConcatDataset([tc_data.DroidFrames(ds, tr), tc_data.DroidFrames(ds, ev)])
+    policy, pre, _post, pmeta = dc.load_policy_droid(device="cuda", dtype="bf16")
+    tr_eps = sorted({p[0] for p in tr})
+    ev_eps = sorted({p[0] for p in ev})
+    meta = dict(train_episodes=len(tr_eps), eval_episodes=ev_eps, train_frames=len(tr), eval_frames=len(ev),
+                train_buildings=len({info[e]["building"] for e in tr_eps}),
+                eval_buildings=len({info[e]["building"] for e in ev_eps}),
+                ext2_frames=sum(p[2] == "ext2" for p in tr), args=vars(args), model=pmeta)
+
+    def loader(idx: list[int]) -> Any:
+        return DataLoader(Subset(both, idx), batch_size=args.batch, num_workers=8, collate_fn=dc.collate)
+
+    return policy, pre, list(range(len(tr))), list(range(len(tr), len(tr) + len(ev))), loader, meta
+
+
+def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: list[int], eval_frames: list[int],
+                     loader: Any, log: Any) -> None:
+    import torch
+    from transcoder import TCConfig, Transcoder
+
+    claims = out / "claims"
+    claims.mkdir(exist_ok=True)
+    for fam, layers in parse_groups(args.groups):
+        names = [f"{fam}{L:02d}" for L in layers]
+        if all((out / n / "tc.pt").exists() for n in names):
+            log(f"group {names}: done, skip")
+            continue
+        # shared work queue between GPU processes: a group belongs to the first GPU that claims it
+        cl = claims / f"{fam}_{'-'.join(map(str, layers))}"
+        try:
+            fd = os.open(cl, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(args.gpu).encode())
+            os.close(fd)
+        except FileExistsError:
+            if cl.read_text().strip() != str(args.gpu):
+                log(f"group {names}: claimed by GPU {cl.read_text().strip()}, skip")
+                continue
+        col = Collector(policy, fam, layers)
+        col.pre = pre
+        chunk = args.chunk_frames or (2000 if fam == "pg" else 1000)
+        n_chunks = (len(train_frames) + chunk - 1) // chunk
+        ev = col.run(loader(eval_frames))
+        ev_var = {L: ev[L]["y"].float().var(0).sum() for L in layers}
+        d_model = ev[layers[0]]["x"].shape[1]
+        tcs: dict[int, Any] = {}
+        opts: dict[int, Any] = {}
+        start = 0
+        for L, n in zip(layers, names, strict=True):
+            cfg = TCConfig(d_model, d_model, args.expansion * d_model, args.k, film=(fam == "ae"))
+            tcs[L] = Transcoder(cfg, seed=args.seed).cuda()
+            opts[L] = torch.optim.Adam(tcs[L].parameters(), lr=args.lr)
+            ck = out / n / "ckpt.pt"
+            if ck.exists():
+                s = torch.load(ck, map_location="cuda")
+                tcs[L].load_state_dict(s["tc"])
+                opts[L].load_state_dict(s["opt"])
+                start = s["chunks_done"]
+        log(f"group {names}: {n_chunks} chunks of {chunk} frames, resume at chunk {start}")
+        steps_done = {L: 0 for L in layers}
+        for c in range(start, n_chunks):
+            t0 = time.time()
+            idx = train_frames[c * chunk : (c + 1) * chunk]
+            data = col.run(loader(idx))
+            t_col = time.time() - t0
+            prog = c / n_chunks
+            row: dict[str, Any] = dict(chunk=c, frames=len(idx), sec_collect=t_col)
+            for L, n in zip(layers, names, strict=True):
+                tc, opt, d = tcs[L], opts[L], data[L]
+                if c == 0:
+                    sub = torch.randperm(d["x"].shape[0])[:200_000]
+                    tc.init_stats(d["x"][sub].cuda(), d["y"][sub].cuda())
+                x, y = d["x"].pin_memory(), d["y"].pin_memory()
+                tt = d["t"] if "t" in d else None
+                perm = torch.randperm(x.shape[0])
+                nb = x.shape[0] // args.bs
+                acc = []
+                for b in range(nb):
+                    frac = prog + (b / nb) / n_chunks
+                    g_step = c * nb + b
+                    lr = args.lr * min(1.0, (g_step + 1) / 300) * min(1.0, (1 - frac) / 0.3)
+                    for pg_ in opt.param_groups:
+                        pg_["lr"] = lr
+                    ii = perm[b * args.bs : (b + 1) * args.bs]
+                    loss, mm = tc.loss(x[ii].cuda(non_blocking=True), y[ii].cuda(non_blocking=True),
+                                       None if tt is None else tt[ii].cuda(non_blocking=True))
+                    opt.zero_grad(set_to_none=True)
+                    loss.backward()
+                    opt.step()
+                    acc.append(mm["nmse"])
+                steps_done[L] += nb
+                row[f"{n}_train_nmse"] = float(np.mean(acc))
+                row[f"{n}_dead"] = mm["dead_frac"]
+                row["lr"] = lr
+                if (c + 1) % args.eval_every == 0 or c + 1 == n_chunks:
+                    e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"))
+                    row[f"{n}_eval_nmse"] = float(e["se"].mean() / ev_var[L])
+                if (c + 1) % args.ckpt_every == 0 and c + 1 < n_chunks:
+                    (out / n).mkdir(parents=True, exist_ok=True)
+                    tmp = out / n / "ckpt.pt.tmp"
+                    torch.save({"tc": tc.state_dict(), "opt": opt.state_dict(), "chunks_done": c + 1}, tmp)
+                    tmp.replace(out / n / "ckpt.pt")
+            del data
+            row["sec"] = time.time() - t0
+            with open(out / f"log_{fam}_{'-'.join(map(str, layers))}.jsonl", "a") as f:
+                f.write(json.dumps(row) + "\n")
+            log(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()}))
+        for L, n in zip(layers, names, strict=True):
+            tc = tcs[L]
+            e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"))
+            res: dict[str, Any] = dict(layer=n, eval_nmse=float(e["se"].mean() / ev_var[L]),
+                                       l0=float(e["l0"].float().mean()), dead_frac=float(
+                                           (tc.since_fired > tc.cfg.dead_tokens).float().mean()),
+                                       n_train_frames=len(train_frames))
+            if fam == "pg":
+                gg = ev[L]["g"].long()
+                res["eval_nmse_by_group"] = {GROUP_NAMES[g]: float(e["se"][gg == g].mean() / ev_var[L])
+                                             for g in gg.unique().tolist()}
+            else:
+                tv = ev[L]["t"]
+                res["eval_nmse_by_t"] = {f"{v:.1f}": float(e["se"][tv == v].mean() / ev_var[L])
+                                         for v in sorted(set(tv.tolist()))}
+            tc.save(out / n, {"result": res})
+            (out / n / "ckpt.pt").unlink(missing_ok=True)
+            log(f"{n} final {json.dumps(res)}")
+        del tcs, opts, ev
+        torch.cuda.empty_cache()
 
 
 if __name__ == "__main__":
