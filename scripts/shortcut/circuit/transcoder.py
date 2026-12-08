@@ -8,6 +8,11 @@ A transcoder predicts an MLP's output from that MLP's input (the normed residual
 μ, σ are fixed per-channel input statistics (the normed residual still carries the massive channel; this
 only conditions the optimization: for a fixed t the pre-activation stays affine in x̃, as the LRM needs).
 
+Optional per-position centring (`n_pos` > 0, VLM prefix only): μ becomes μ + δx[p] and the output gets a fixed
+offset b_dec + δy[p], where δ[p] are the training means at prefix position p (image patch, text slot) minus the
+global mean. The position means are then given for free and the features only code deviations from them;
+for a fixed position everything stays affine. Callers must pass `pos` (prefix position of each token).
+
 Loss: variance-normalized MSE  E‖y − ŷ‖² / Σ_j Var(y_j)  (DifFRACT), plus AuxK on dead latents.
 """
 
@@ -33,6 +38,7 @@ class TCConfig:
     k_aux: int = 512
     aux_alpha: float = 1 / 32
     dead_tokens: int = 2_000_000  # a latent is dead if it did not fire for this many training tokens
+    n_pos: int = 0  # > 0: per-position centring of input and output (prefix positions 0..n_pos-1)
 
 
 def time_embedding(t: Tensor, dim: int) -> Tensor:
@@ -56,21 +62,43 @@ class Transcoder(nn.Module):
         self.register_buffer("x_sd", torch.ones(cfg.d_in))
         self.register_buffer("y_var", torch.ones(()))  # Σ_j Var(y_j) of the training data
         self.register_buffer("since_fired", torch.zeros(cfg.n_feat, dtype=torch.long))
+        if cfg.n_pos:
+            self.register_buffer("pos_dx", torch.zeros(cfg.n_pos, cfg.d_in))
+            self.register_buffer("pos_dy", torch.zeros(cfg.n_pos, cfg.d_out))
         if cfg.film:
             self.film = nn.Sequential(nn.Linear(cfg.t_dim, 256), nn.SiLU(), nn.Linear(256, 2 * cfg.d_in))
             nn.init.zeros_(self.film[2].weight)
             nn.init.zeros_(self.film[2].bias)
 
     @torch.no_grad()
-    def init_stats(self, x: Tensor, y: Tensor) -> None:
+    def init_stats(self, x: Tensor, y: Tensor, pos: Tensor | None = None) -> None:
         x, y = x.float(), y.float()
         self.x_mu.copy_(x.mean(0))
-        self.x_sd.copy_(x.std(0).clamp_min(1e-4))
-        self.y_var.copy_(y.var(0).sum())
+        self.y_var.copy_(y.var(0).sum())  # global variance in both modes, so nMSE stays comparable
         self.b_dec.copy_(y.mean(0))
+        if self.cfg.n_pos:
+            assert pos is not None
+            p = pos.long()
+            cnt = torch.zeros(self.cfg.n_pos, device=x.device).index_add_(0, p, torch.ones_like(p, dtype=torch.float))
+            seen = (cnt > 0)[:, None]
+            mx = torch.zeros_like(self.pos_dx).index_add_(0, p, x) / cnt.clamp_min(1)[:, None]
+            my = torch.zeros_like(self.pos_dy).index_add_(0, p, y) / cnt.clamp_min(1)[:, None]
+            self.pos_dx.copy_(torch.where(seen, mx - self.x_mu, 0.0))
+            self.pos_dy.copy_(torch.where(seen, my - self.b_dec, 0.0))
+            x = x - self.pos_dx[p]
+        self.x_sd.copy_(x.std(0).clamp_min(1e-4))
 
-    def pre_acts(self, x: Tensor, t: Tensor | None = None) -> Tensor:
-        u = (x.float() - self.x_mu) / self.x_sd
+    def _pos(self, pos: Tensor | None) -> Tensor:
+        assert pos is not None, "this transcoder is position-centred: pass the prefix position of each token"
+        return pos.long()
+
+    def pos_offset(self, pos: Tensor) -> Tensor:
+        """Fixed output offset b_dec + δy[p] (the per-position mean prediction)."""
+        return self.b_dec + self.pos_dy[self._pos(pos)] if self.cfg.n_pos else self.b_dec.expand(len(pos), -1)
+
+    def pre_acts(self, x: Tensor, t: Tensor | None = None, pos: Tensor | None = None) -> Tensor:
+        mu = self.x_mu + self.pos_dx[self._pos(pos)] if self.cfg.n_pos else self.x_mu
+        u = (x.float() - mu) / self.x_sd
         if self.cfg.film:
             assert t is not None
             gb = self.film(time_embedding(t, self.cfg.t_dim))
@@ -78,25 +106,28 @@ class Transcoder(nn.Module):
             u = u * (1 + gam) + bet
         return u @ self.W_enc.T + self.b_enc
 
-    def encode(self, x: Tensor, t: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor]:
-        pre = self.pre_acts(x, t)
+    def encode(self, x: Tensor, t: Tensor | None = None, pos: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor]:
+        pre = self.pre_acts(x, t, pos)
         vals, idx = pre.topk(self.cfg.k, dim=-1)
         return torch.relu(vals), idx, pre
 
-    def decode(self, vals: Tensor, idx: Tensor, bias: bool = True) -> Tensor:
+    def decode(self, vals: Tensor, idx: Tensor, bias: bool = True, pos: Tensor | None = None) -> Tensor:
         z = torch.zeros(vals.shape[0], self.cfg.n_feat, device=vals.device, dtype=vals.dtype)
         z.scatter_(1, idx, vals)
         out = z @ self.W_dec
-        return out + self.b_dec if bias else out
+        if not bias:
+            return out
+        return out + (self.b_dec + self.pos_dy[self._pos(pos)] if self.cfg.n_pos else self.b_dec)
 
-    def forward(self, x: Tensor, t: Tensor | None = None) -> Tensor:
-        vals, idx, _ = self.encode(x, t)
-        return self.decode(vals, idx)
+    def forward(self, x: Tensor, t: Tensor | None = None, pos: Tensor | None = None) -> Tensor:
+        vals, idx, _ = self.encode(x, t, pos)
+        return self.decode(vals, idx, pos=pos)
 
-    def loss(self, x: Tensor, y: Tensor, t: Tensor | None = None) -> tuple[Tensor, dict[str, float]]:
+    def loss(self, x: Tensor, y: Tensor, t: Tensor | None = None,
+             pos: Tensor | None = None) -> tuple[Tensor, dict[str, float]]:
         y = y.float()
-        vals, idx, pre = self.encode(x, t)
-        y_hat = self.decode(vals, idx)
+        vals, idx, pre = self.encode(x, t, pos)
+        y_hat = self.decode(vals, idx, pos=pos)
         err = y - y_hat
         nmse = err.pow(2).sum(-1).mean() / self.y_var
         with torch.no_grad():
@@ -118,16 +149,24 @@ class Transcoder(nn.Module):
         return loss, {"nmse": float(nmse), "aux": float(aux), "dead_frac": n_dead / self.cfg.n_feat}
 
     @torch.no_grad()
-    def evaluate(self, x: Tensor, y: Tensor, t: Tensor | None = None, bs: int = 8192) -> dict[str, Tensor]:
-        """Per-token squared error and squared norm of y − mean (for grouped nMSE)."""
-        se, l0 = [], []
+    def evaluate(self, x: Tensor, y: Tensor, t: Tensor | None = None, bs: int = 8192,
+                 pos: Tensor | None = None) -> dict[str, Tensor]:
+        """Per-token squared error (and, with pos, that of the per-position mean alone: se_pos)."""
+        se, l0, sp = [], [], []
+        dev = self.W_enc.device
         for i in range(0, x.shape[0], bs):
-            xb, yb = x[i : i + bs].cuda(), y[i : i + bs].cuda().float()
-            tb = None if t is None else t[i : i + bs].cuda()
-            vals, idx, _ = self.encode(xb, tb)
-            se.append((yb - self.decode(vals, idx)).pow(2).sum(-1).cpu())
+            xb, yb = x[i : i + bs].to(dev), y[i : i + bs].to(dev).float()
+            tb = None if t is None else t[i : i + bs].to(dev)
+            pb = None if pos is None else pos[i : i + bs].to(dev)
+            vals, idx, _ = self.encode(xb, tb, pb)
+            se.append((yb - self.decode(vals, idx, pos=pb)).pow(2).sum(-1).cpu())
             l0.append((vals > 0).sum(-1).cpu())
-        return {"se": torch.cat(se), "l0": torch.cat(l0)}
+            if pb is not None and self.cfg.n_pos:
+                sp.append((yb - self.pos_offset(pb)).pow(2).sum(-1).cpu())
+        out = {"se": torch.cat(se), "l0": torch.cat(l0)}
+        if sp:
+            out["se_pos"] = torch.cat(sp)
+        return out
 
     def save(self, out: Path, extra: dict | None = None) -> None:
         out.mkdir(parents=True, exist_ok=True)
