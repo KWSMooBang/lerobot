@@ -5,7 +5,11 @@ swapped, e.g. " stove" -> " plate"; same images and state) and once with the rea
 chosen activations are replaced by the source run's:
 - resid: the residual stream entering VLM layer L (0 = embeddings) at a token region;
 - kv: the prefix keys/values that action-expert layers read (the VLM cache of those layers) at a token region
-  ("part": "k" or "v" = keys or values only);
+  ("part": "k" or "v" = keys or values only). Value-subspace options (T058): "record": <npz path> accumulates, per
+  layer, the second moment of the value difference Δv = v_src − v_tgt over the region positions (written at exit);
+  "apply": false records without patching; "proj": <npz with U{L} (d × k_max)>, "k": k patches values with only
+  the projection of Δv on the first k columns (v_tgt + Δv U Uᵀ); "proj_random": seed uses a random orthonormal
+  k-dim basis instead.
 - mlp: the output of VLM MLP L at a token region, either whole ("mode": "out", T056) or only the N
   transcoder features whose source-target activation difference, summed over the region, is largest
   ("mode": "feat", "top": N; "pick": "random" = N random features among those that differ, seeded per call).
@@ -154,11 +158,25 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 s["calls"] += 1
                 s["diff_norm"] += float(((slay.keys - lay.keys).float().norm(dim=-1) * m[..., 0]).sum())
                 s["n_pos"] += float(m.sum()) * lay.keys.shape[1]
+                if "record" in k:
+                    dv = (slay.values.float() - lay.values.float())[m.expand_as(lay.values)].view(-1, lay.values.shape[-1])
+                    acc = k.setdefault("_acc", {})
+                    a2 = acc.setdefault(L, {"m2": 0.0, "sum": 0.0, "n": 0})
+                    a2["m2"] = a2["m2"] + (dv.T @ dv).double().cpu()
+                    a2["sum"] = a2["sum"] + dv.sum(0).double().cpu()
+                    a2["n"] += dv.shape[0]
+                if not k.get("apply", True):
+                    continue
                 part = k.get("part", "kv")  # "k" / "v": keys only (where to read) / values only (what is read)
                 if part in ("k", "kv"):
                     lay.keys = torch.where(m, slay.keys, lay.keys)
                 if part in ("v", "kv"):
-                    lay.values = torch.where(m, slay.values, lay.values)
+                    new_v = slay.values
+                    if "proj" in k or "proj_random" in k:
+                        U = _basis(k, L, lay.values.shape[-1]).to(lay.values.device)
+                        dv = slay.values.float() - lay.values.float()
+                        new_v = (lay.values.float() + (dv @ U) @ U.T).to(lay.values.dtype)
+                    lay.values = torch.where(m, new_v, lay.values)
         rec.clear()
         for m in mlp + attn:
             m.pop("_rec", None)
@@ -174,6 +192,9 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
 
     st["detach"] = detach
     _ACTIVE[id(policy)] = st
+    for k in kv:
+        if "record" in k:
+            atexit.register(_dump_record, k)
     if log := os.environ.get("SC_PATCH_LOG"):
         atexit.register(lambda: Path(log).write_text(json.dumps(
             {"spec": spec, "stats": {k: dict(v) for k, v in stats.items()}}, indent=1)))
@@ -256,6 +277,32 @@ def _attn_hook(m: dict[str, Any], mode: dict[str, Any], st: dict[str, Any], stat
         return (new, *out[1:]) if isinstance(out, tuple) else new
 
     return hook
+
+
+def _basis(k: dict[str, Any], L: int, d: int) -> Any:
+    cache = k.setdefault("_U", {})
+    if L not in cache:
+        n = int(k["k"])
+        if "proj_random" in k:
+            g = torch.Generator().manual_seed(int(k["proj_random"]) * 100 + L)
+            q, _ = torch.linalg.qr(torch.randn(d, n, generator=g))
+            cache[L] = q
+        else:
+            import numpy as np
+
+            cache[L] = torch.from_numpy(np.load(k["proj"])[f"U{L}"][:, :n]).float()
+    return cache[L]
+
+
+def _dump_record(k: dict[str, Any]) -> None:
+    import numpy as np
+
+    out = {}
+    for L, a in k.get("_acc", {}).items():
+        out[f"m2_{L}"] = a["m2"].numpy()
+        out[f"sum_{L}"] = a["sum"].numpy()
+        out[f"n_{L}"] = np.array(a["n"])
+    np.savez(k["record"], **out)
 
 
 def detach_patch(policy: Any) -> None:
