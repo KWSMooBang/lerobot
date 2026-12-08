@@ -297,3 +297,34 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - 단어 → 이미지 이동 (residual 패치, t1): 단어 위치 L4 1.0 (t8 0.9), L5 0.9, L6 0.7, L7 0.1, L8 0 (t8 0); 이미지 위치 L4–6 0, L7 0.3, L8 1.0 (t8 1.0), L12 1.0, L16 0 (K/V 16–17 만 닿음). 다른 text 위치 모든 층 0. L8 에서 손목만 0, agentview 만 0.3, 둘 다 1.0. 이미지 위치 attention 출력 층 4–7 함께 1.0 (t8 1.0), 4 · 5 · 6 · 7 단독 0, 8–11 0, 0–11 1.0. 이미지 위치 MLP 출력 4–11 1.0.
 **판단**: keep — 지시문 목표는 좁은 곳에서 정해짐: VLM attention 이 층 ~4–7 에서 단어를 이미지 token 으로 옮기고 (단일 층으로는 부족, 여러 층 분산), 동작 담당은 손목 카메라 token 의 층 12–14 K/V 에서 목표를 읽음 (closed-loop 충분·필요, 양방향). 단어를 포함한 text token 은 목표 경로가 아님 → T053 의 "동작 담당 14–17층 attention 대상 text 0.48" 은 속도의 국소 민감도이지 목표 선택 경로가 아님. 한계: 쌍 1개 (bowl → stove/plate), 장면 1개. next: T057 — 이미지 위치 MLP 4–11 의 transcoder feature 몇 개를 바꿔야 목표가 바뀌나 (용량 곡선).
 
+## T060 DROID 준비: pi05_droid 로더 + DROID 앞 500 에피소드 (VGI-102 RTX 4090 GPU 0, 2026-12-07)
+- 코드 scripts/shortcut/droid/{droid_common.py (로더·frame 도구), download.py, norm_stats.json}. T017 (e4b9769f, 어느 branch 에도 없음) 의 DROID 입력 규약 (openpi norm stats q99+1e-6 = openpi quantile 산식, state·action 8차원, base = exterior_1_left, left_wrist = wrist_left, right_wrist 없음 → −1 + mask False, resize_with_pad 224) 을 옮김. e4b9769f 는 로컬 branch exp/sc-droid-keep 으로만 보존 (원격 push 안 함).
+- 체크포인트 lerobot/pi05_droid rev 72824c0a (로컬 HF 캐시). openpi JAX gs://openpi-assets/checkpoints/pi05_droid 12.4 GB → /data0/woosung/envs/openpi_cache (md5 전부 GCS 와 일치). 데이터 lerobot/droid_1.0.1 앞 500 에피소드 (meta 가 가리키는 파일만) → /data0/woosung/datasets/VLA-shortcut-exps/droid/droid_1.0.1, 3.0 GB, 영상까지 있는 에피소드 514개 / 153,300 frame.
+- 버그 2개 수정: (1) HF_HUB_OFFLINE 에서 PI05Policy.from_pretrained("lerobot/pi05_droid") 는 캐시에 refs/main 이 없어 경고만 내고 무작위 가중치로 동작 → snapshot 경로로 로드 + 체크포인트 텐서와 비교 검사 (check_weights_loaded). (2) data parquet 하나 ≈1,100 에피소드 > 받은 영상 범위 → 모든 카메라 영상이 있는 에피소드만 사용.
+**판단**: keep — 로더 동작 (smoke: chunk 15×8, 0.5 s / batch 2, 9.5 GB). 다음 T061.
+
+## T061 DROID 관문: LeRobot 변환본 vs openpi JAX + open-loop 정확도 (VGI-102 RTX 4090 GPU 0, 2026-12-07)
+- 코드 openloop.py, parity_jax.py (openpi env 215abfb), parity_summary.py. 결과 /outputs/VLA-shortcut-exps/analysis/droid/t061_openloop/ (README.md). ≈ 0.25 GPU-h.
+- 변환본 vs JAX: 같은 50 frame × noise 4개, 같은 224² 입력·같은 noise. 평균 제곱 차이 (openpi 정규화 공간, 관절 7 × 15 step) bf16 1.4e-4, fp32 2.8e-4, bf16 vs fp32 3.6e-4 vs noise 흔들림 0.078 (JAX) / 0.079 (fp32) → 비율 중앙값 0.001. gripper 판단 100% 일치, prompt token (state bin 포함) 50/50 동일. 5–9 frame 의 일부 step 이 크게 갈리지만 bf16 vs fp32 도 같은 frame 에서 갈림 (수치 민감).
+- open-loop (bf16, 성공 에피소드 200개 × 5 frame = 1,000 frame, 38 building, noise 4개): 오차 평균 0.059 / 중앙값 0.022, noise 흔들림 0.048, 속도 0 기준 0.124, 직전 action 유지 0.105, chunk cosine 0.78, gripper 판단 일치 첫 step 96.1% / chunk 94.2%. building 별 0.008–0.13.
+**판단**: keep (통과) — 변환본은 JAX 와 사실상 같고 open-loop 예측은 기준의 절반·자기 noise 흔들림 수준. 학습 데이터 안 frame 일 가능성이 높아 일반화 측정은 아님. LIBERO 파이프라인 (PI05Policy + hook) 을 DROID 에 그대로 쓸 수 있음.
+
+## T062 범용 모델은 지시문을 듣는가: 지시문만 바꾸기 (open-loop, VGI-102 RTX 4090 GPU 0, 2026-12-07)
+- 코드 instr_cf.py. 결과 /outputs/VLA-shortcut-exps/analysis/droid/t062_instr_cf/ (README.md, run1/). ≈ 0.2 GPU-h.
+- 450 frame (150 에피소드 × 3, 31 building), 같은 관찰·같은 noise 4개에 task 문장만 바꿈: para (다른 annotator 같은 뜻), same_bld (같은 building 다른 task), other (다른 building), empty. 지표: orig 예측과 차이 d ÷ noise 흔들림 (0.045), 정답 demo 오차 (orig 0.061), gripper 판단 바뀜 (noise 만: 6.2%).
+- para: d/spread 중앙값 0.01, 오차 그대로 (+0.000), flip 1.0%. empty: 0.17, 오차 0.081 (+0.020, 74% frame 에서 나빠짐), flip 4.3%. same_bld: 0.37 (q75 1.6, q90 7.6, 16% frame 에서 noise 의 3배 이상), 오차 0.100 (+0.040, 82%), flip 7.5%. other: 0.37 (q90 6.5, 17%), 오차 0.104 (+0.043, 78%), flip 6.3%. 진행도 (앞·가운데·뒤) 별로 비슷. 가장 큰 예는 noise 의 781배 (teacup → plate pour).
+**판단**: keep — pi05_droid 는 지시문 뜻을 읽고 (바꿔 쓰기 무시, 다른 task 면 demo 와 65–70% 더 어긋남) 행동에 반영. 다만 효과는 꼬리가 무거워 중앙 frame 에선 noise 의 1/3, 약 1/6 frame 에서만 크게 갈림. 같은 building / 다른 building 효과 같음 (장면과 안 맞는 지시도 무시하지 않음). LIBERO 결과는 closed-loop 라 직접 비교 불가 → next 후보: 같은 지표를 pi05lib LIBERO frame 에서 측정 (≈0.1 GPU-h) / AE→지시문 attention head (T038 반복) / 범위 (b) transcoder (사람 결정).
+
+## T063 DROID transcoder 학습 (30,000 에피소드, VGI-102 RTX 4090 GPU 1·2·4·5, 2026-12-07–08)
+- 코드 tc_data.py (openpi idle filter, frame 선택), tc_train.py `--data droid` (`--droid-stride`), download.py. 결과 /outputs/VLA-shortcut-exps/analysis/droid/t063_tc/run1/ (launch.sh, <층>/tc.pt). ≈ 80 GPU-h (GPU 4장 × 14–22 h, 그중 데이터 표 준비 약 1.3 h).
+- 데이터: lerobot/droid_1.0.1 에피소드 0–29999 중 성공 + 지시문 있는 23,410개 (67 building). non-idle frame 을 15 frame (1 s = chunk 하나) 간격으로 뽑아 369,579 frame. 외부 카메라 1/2 반반, 지시문 3개 중 무작위. 검증은 90000–90999 에서 100 에피소드 1,430 frame.
+- 설정은 LIBERO T049 와 같음: 층별 TopK k=64, 16배, 분산 정규화 MSE + AuxK, 동작 담당은 FiLM(t), 한 번 훑기 (데이터를 한 번만 봄). norm 선형화 (T047) 는 transcoder 학습과 무관 (MLP 입력 = norm 뒤).
+- 검증 nMSE: VLM 0–16층 .013 .26 .27 .29 .28 .16 .32 .33 .42 .36 .34 .27 .30 .13 .093 .034 .047 (LIBERO .039 .30 .26 .30 .30 .26 .36 .27 .33 .34 .41 .33 .39 .28 .27 .24 .025). 동작 담당 0–17층 .024–.041 (0–7), .081–.21 (8–15), .081 / .10 (16–17); LIBERO 대비 8–15층 2–5배.
+- 죽은 feature: 동작 담당 16층 12%, VLM 16층 2.1%, 나머지 ≈ 0. VLM 6–11층 nMSE 는 학습 끝까지 계속 내려감 (8층 chunk 9 .53 → 끝 .42, 평탄해지지 않음).
+**판단**: keep — 학습 완료. VLM 은 LIBERO 와 비슷하거나 (12–15층) 더 낫고, 동작 담당 뒤쪽 층은 더 나쁨. 충실도는 T064 에서 확인.
+
+## T064 DROID transcoder 검증: 영역별 재구성 + MLP 교체 open-loop (VGI-102 RTX 4090 GPU 5, 2026-12-09)
+- 코드 tc_validate.py, openloop.py (+ SC_TC_REPLACE, --ep-range 빠른 읽기), tc_openloop_cmp.py. 결과 /outputs/VLA-shortcut-exps/analysis/droid/t064_tc_val/ (README.md, recon/, openloop_*/). ≈ 1.5 GPU-h.
+- (A) 검증 범위 성공 에피소드 786개 전부 (48 building, 12,361 frame, 15 간격). 학습 때 검증값과 모든 층 ±0.01 → 일반화됨. VLM 오차 몫: 손목 카메라 화면 (token 28%) 이 36–44%, letterbox 검은 띠 (카메라 token 37.5%) 가 25–33%, text (9%) 가 6–14%. 8층 nmse 외부 화면 .25 / 손목 화면 .65 / text .45. 동작 담당 8–12층은 마지막 denoising step 에서 nmse 가 커짐 (10층 t=1 .05 → t=0.1 .23; 자기 분산 대비로는 .19 → .11).
+- (B) 성공 에피소드 200 × 5 frame, noise 4개 공유, MLP → transcoder (error 없음). 원래 예측과 차이 ÷ noise 흔들림 (중앙): 동작 담당 교체 0.06 (cos 0.99, GT 오차 0.059 그대로, 그리퍼 99.3%), VLM 교체 2.15 (cos 0.66, 39% frame 이 3배 초과, GT 오차 0.151 > 속도 0 기준 0.128, 그리퍼 92%), 전부 교체 VLM 과 같음. LIBERO T050 은 VLM 교체 cos 0.89.
+**판단**: keep — 동작 담당 transcoder 통과, VLM transcoder 미달 (feature 만으로 action 재현 안 됨, LIBERO 보다 나쁨) → VLM 경로 그래프는 error node 몫이 클 것. next: 층별 단독 교체 open-loop (약 3 GPU-h) 로 무너뜨리는 층 찾기 → 그 층 이어 학습 / 검은 띠 처리 (사람 결정).
