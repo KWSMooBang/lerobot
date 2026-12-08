@@ -4,6 +4,7 @@
 
 LeRobotDataset(episodes=...) fetches meta/ and only the data/video files that hold the selected episodes
 (never a whole-repo snapshot: the repo has orphan files with duplicated episode indices).
+Ranges are fetched one call at a time; a later range may lie in files that are not on disk yet.
 """
 
 from __future__ import annotations
@@ -25,7 +26,9 @@ def main() -> None:
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
     t0 = time.time()
-    ds = LeRobotDataset(DROID_REPO, root=args.root, episodes=list(range(a, b + 1)))
+    # force_cache_sync: skip the local-cache read, which raises (not FileNotFoundError) when the local data files
+    # hold none of the requested episodes; snapshot_download still skips files already on disk
+    ds = LeRobotDataset(DROID_REPO, root=args.root, episodes=list(range(a, b + 1)), force_cache_sync=True)
     print(f"DONE episodes {a}-{b}: {ds.num_episodes} eps, {ds.num_frames} frames, {time.time() - t0:.0f}s")
 
 

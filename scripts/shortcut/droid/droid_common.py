@@ -270,10 +270,11 @@ def noise_for(seed: int, n: int = 1) -> np.ndarray:
 # ---------------------------------------------------------------- dataset
 
 
-def episode_frames(root: str = DROID_ROOT) -> Any:
+def episode_frames(root: str = DROID_ROOT, ep_range: tuple[int, int] | None = None) -> Any:
     """Per-frame table (no video) of the downloaded data files: episode, frame, state, GT action, instructions,
-    building, success. pandas DataFrame."""
+    building, success. pandas DataFrame. ep_range: only episodes a..b (other data files are skipped)."""
     import pandas as pd
+    import pyarrow.parquet as pq
 
     files = sorted(Path(root, "data").rglob("*.parquet"))
     cols = [
@@ -287,8 +288,16 @@ def episode_frames(root: str = DROID_ROOT) -> Any:
         "building",
         "is_episode_successful",
     ]
+    if ep_range:
+        def hit(f: Path) -> bool:
+            e = pq.read_table(f, columns=["episode_index"])["episode_index"].to_numpy()
+            return bool(((e >= ep_range[0]) & (e <= ep_range[1])).any())
+
+        files = [f for f in files if hit(f)]
     df = pd.concat([pd.read_parquet(f, columns=cols) for f in files], ignore_index=True)
     ok = episodes_with_videos(root)
+    if ep_range:
+        ok = {e for e in ok if ep_range[0] <= e <= ep_range[1]}
     return df[df["episode_index"].isin(ok)].reset_index(drop=True)
 
 

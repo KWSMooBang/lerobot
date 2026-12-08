@@ -41,16 +41,21 @@ def nonidle_mask(jv: np.ndarray) -> np.ndarray:
     return out
 
 
-def frame_table(root: str = dc.DROID_ROOT) -> tuple[Any, dict[int, dict[str, Any]]]:
+def frame_table(root: str = dc.DROID_ROOT, ep_range: tuple[int, int] | None = None) -> tuple[Any, dict[int, dict[str, Any]]]:
     """(frames DataFrame [episode_index, frame_index, nonidle], episode info {ep: building, success, instrs})
-    for the downloaded episodes whose videos are all on disk."""
+    for the downloaded episodes whose videos are all on disk (ep_range: only episodes a..b, skips other files)."""
     import pandas as pd
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
 
     ok = dc.episodes_with_videos(root)
+    if ep_range:
+        ok = {e for e in ok if ep_range[0] <= e <= ep_range[1]}
     frames, info = [], {}
     for f in sorted(Path(root, "data").rglob("*.parquet")):
+        if ep_range and not np.isin(pq.read_table(f, columns=["episode_index"])["episode_index"].to_numpy(),
+                                    list(ok)).any():
+            continue
         t = pq.read_table(
             f,
             columns=["episode_index", "frame_index", "action.joint_velocity", *dc.INSTR_KEYS, "building",

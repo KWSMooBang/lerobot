@@ -88,8 +88,8 @@ def main() -> None:
     torch.cuda.set_device(args.gpu)
 
     t0 = time.time()
-    table = dc.episode_frames()
     ep_range = tuple(int(x) for x in args.ep_range.split("-")) if args.ep_range else None
+    table = dc.episode_frames(ep_range=ep_range)
     frames = select_frames(table, args.n_eps, args.frames_per_ep, args.sel_seed, ep_range)
     if args.max_frames:
         frames = frames[: args.max_frames]
