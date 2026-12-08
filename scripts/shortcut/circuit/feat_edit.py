@@ -1,9 +1,11 @@
-"""Closed-loop single-feature interventions (phase 5, T055): run run_eval.py jobs with SC_FEAT_EDIT set.
+"""Closed-loop interventions: run run_eval.py jobs with SC_FEAT_EDIT (phase 5, T055: feature edits) or
+SC_PATCH (phase 6, T056: activation patching, see patch_hooks.py) set.
 
 A plan is a JSON list of jobs:
     {"name": "rack_abl_t9", "edits": [{"site": "pre15", "feature": 27711, "op": "ablate"}],
      "condition": "custom", "variants": "ctl_t09_train", "tasks": "9", "episodes": 10}
-("edits": [] = baseline; "condition": "C0" uses instructions/libero_goal.json). Locks the given GPUs once and
+("edits": [] = baseline; "condition": "C0" uses instructions/libero_goal.json; "patch": {...} = a patch_hooks
+spec instead of / besides "edits"). Locks the given GPUs once and
 runs --per-gpu jobs at a time on each. Each job writes <out>/<name>/ (episodes.jsonl, feat_edit_stats.json).
 Finished jobs (run_meta.json + episodes for every task) are skipped, so a plan can be re-run to resume.
 
@@ -91,9 +93,12 @@ def main() -> None:
             out = root / job["name"]
             out.mkdir(parents=True, exist_ok=True)
             env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu), MUJOCO_EGL_DEVICE_ID=str(gpu))
-            if job["edits"]:
+            if job.get("edits"):
                 env["SC_FEAT_EDIT"] = json.dumps({"tc_root": a.tc_root, "edits": job["edits"]})
                 env["SC_FEAT_EDIT_LOG"] = str(out / "feat_edit_stats.json")
+            if job.get("patch"):
+                env["SC_PATCH"] = json.dumps(job["patch"])
+                env["SC_PATCH_LOG"] = str(out / "patch_stats.json")
             (out / "job.json").write_text(json.dumps(job, indent=1))
             t0 = time.time()
             with open(out / "run.log", "a") as log:
@@ -103,7 +108,7 @@ def main() -> None:
                       flush=True)
 
     with ExitStack() as stack:
-        gpu_lock(stack, gpus, allow_any=True)  # GPUs 1, 2: explicit instruction
+        gpu_lock(stack, gpus, allow_any=True)  # GPUs named by the user (waits while another job holds one)
         ts = [threading.Thread(target=worker, args=(g,)) for g in gpus for _ in range(a.per_gpu)]
         for t in ts:
             t.start()
