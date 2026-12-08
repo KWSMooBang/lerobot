@@ -83,8 +83,13 @@ def main() -> None:
         sp = root / n / "patch_stats.json"
         if sp.exists():
             st = json.loads(sp.read_text())["stats"]
-            r["patch_diff_norm"] = "; ".join(f"{k}: {v['diff_norm'] / max(v['n_pos'], 1):.1f}"
+            r["patch_diff_norm"] = "; ".join(f"{k}: {v.get('diff_norm', v.get('delta_norm', 0)) / max(v['n_pos'], 1):.1f}"
                                              for k, v in st.items() if k != "swap")
+            feat = [v for k, v in st.items() if "feat" in k]
+            if feat:  # transcoder-feature patches (T057): per site and call
+                r["feats_differing"] = np.mean([v["n_diff_feats"] / v["calls"] for v in feat])
+                r["feats_patched"] = np.mean([v["n_chosen"] / v["calls"] for v in feat])
+                r["share_of_feat_delta"] = np.mean([v["captured"] / v["n_pos"] for v in feat])
         rows.append(r)
     tab = pd.DataFrame(rows)
     for t in tab.task.unique():

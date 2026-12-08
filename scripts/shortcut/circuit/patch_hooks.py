@@ -4,7 +4,8 @@ At every policy call the prefix is run twice: once with a *source* instruction (
 swapped, e.g. " stove" -> " plate"; same images and state) and once with the real (*target*) instruction, where
 chosen activations are replaced by the source run's:
 - resid: the residual stream entering VLM layer L (0 = embeddings) at a token region;
-- kv: the prefix keys/values that action-expert layers read (the VLM cache of those layers) at a token region;
+- kv: the prefix keys/values that action-expert layers read (the VLM cache of those layers) at a token region
+  ("part": "k" or "v" = keys or values only);
 - mlp: the output of VLM MLP L at a token region, either whole ("mode": "out", T056) or only the N
   transcoder features whose source-target activation difference, summed over the region, is largest
   ("mode": "feat", "top": N; "pick": "random" = N random features among those that differ, seeded per call).
@@ -153,8 +154,11 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 s["calls"] += 1
                 s["diff_norm"] += float(((slay.keys - lay.keys).float().norm(dim=-1) * m[..., 0]).sum())
                 s["n_pos"] += float(m.sum()) * lay.keys.shape[1]
-                lay.keys = torch.where(m, slay.keys, lay.keys)
-                lay.values = torch.where(m, slay.values, lay.values)
+                part = k.get("part", "kv")  # "k" / "v": keys only (where to read) / values only (what is read)
+                if part in ("k", "kv"):
+                    lay.keys = torch.where(m, slay.keys, lay.keys)
+                if part in ("v", "kv"):
+                    lay.values = torch.where(m, slay.values, lay.values)
         rec.clear()
         for m in mlp + attn:
             m.pop("_rec", None)
