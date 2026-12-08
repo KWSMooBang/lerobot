@@ -38,8 +38,26 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from denoise_attn_common import (  # noqa: E402
-    AG_HEADS, CACHE, COMP_DIMS, GROUPS, HEAD_LAYERS, KEY_HEADS, N_EXEC, NS, OUT, P, STEP_T, WR_HEADS,
-    camera_matrix, disk_mask, events, load_steps, phase_of_calls, project, read_episodes, wrist_finger_mask,
+    AG_HEADS,
+    CACHE,
+    COMP_DIMS,
+    GROUPS,
+    HEAD_LAYERS,
+    KEY_HEADS,
+    N_EXEC,
+    NS,
+    OUT,
+    STEP_T,
+    WR_HEADS,
+    P,
+    camera_matrix,
+    disk_mask,
+    events,
+    load_steps,
+    phase_of_calls,
+    project,
+    read_episodes,
+    wrist_finger_mask,
 )  # fmt: skip
 
 RADIUS = 1.5  # patches
@@ -83,7 +101,9 @@ def agg_one(r: dict[str, str]) -> dict[str, Any]:
     res: dict[str, Any] = {"C": C, "phase": ph}
     res["ep_mean"] = mass.mean(0)
     res["ep_phase"] = np.stack([mass[ph == p].mean(0) if (ph == p).any() else np.full(mass.shape[1:], np.nan, np.float32) for p in range(3)])  # fmt: skip
-    ser = [mass[:, :, lo:hi].mean((2, 3)) for _, lo, hi in GROUPS] + [mass[:, :, L, h] for L, h, _ in KEY_HEADS]
+    ser = [mass[:, :, lo:hi].mean((2, 3)) for _, lo, hi in GROUPS] + [
+        mass[:, :, L, h] for L, h, _ in KEY_HEADS
+    ]
     res["ser"] = np.stack(ser, 2).astype(np.float32)
 
     # ---- image maps, regions
@@ -111,7 +131,9 @@ def agg_one(r: dict[str, str]) -> dict[str, Any]:
             m = disk_mask(pt, RADIUS)
             area[c, j] = m.mean()
             reg[c, :, :, j] = agn[c][..., m].sum(-1)
-    res.update(ag_reg=reg, ag_area=area, ag_share=ag_share.astype(np.float32), wr_share=wr_share.astype(np.float32))
+    res.update(
+        ag_reg=reg, ag_area=area, ag_share=ag_share.astype(np.float32), wr_share=wr_share.astype(np.float32)
+    )
     res["wr_fing"] = wrn[..., wrist_finger_mask()].sum(-1).astype(np.float32)
     s = 360 / P
     res["d_obj"] = np.linalg.norm(grip - obj, axis=1) / s if obj is not None else np.full(C, np.nan)
@@ -147,7 +169,20 @@ def agg_one(r: dict[str, str]) -> dict[str, Any]:
     return res
 
 
-PER_CALL = ["ser", "phase", "ag_reg", "ag_area", "ag_share", "wr_fing", "wr_share", "d_obj", "d_dst", "xd", "xd50", "xs"]
+PER_CALL = [
+    "ser",
+    "phase",
+    "ag_reg",
+    "ag_area",
+    "ag_share",
+    "wr_fing",
+    "wr_share",
+    "d_obj",
+    "d_dst",
+    "xd",
+    "xd50",
+    "xs",
+]
 PER_EP = ["ep_mean", "ep_phase", "crop_grip", "crop_obj", "crop_dst", "ph_ag", "ph_wr"]
 
 

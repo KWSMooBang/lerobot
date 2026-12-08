@@ -81,7 +81,9 @@ def cand31_outcomes() -> dict[str, str]:
         m = e["variant_meta"]
         same = {n for n, g in m["track_goals"].items() if g == m["goal"]}
         init = set(e.get("goals_initial") or [])
-        reached = {n for n, s in (e.get("goals_reached") or {}).items() if s is not None and n not in init | same}
+        reached = {
+            n for n, s in (e.get("goals_reached") or {}).items() if s is not None and n not in init | same
+        }
         o = "new" if e["success_new"] else ("trained" if reached else "nothing")
         res[f"{e['variant']}_i{int(e['init_idx']):02d}"] = o
     return res
@@ -169,7 +171,14 @@ class StepHooks(Hooks):
         return hook
 
 
-def run_episode(r: dict[str, str], L: Any, hooks: StepHooks, tok: Any, dev: str, max_batch: int) -> tuple[dict, dict]:  # noqa: N803
+def run_episode(
+    r: dict[str, str],
+    L: Any,  # noqa: N803
+    hooks: StepHooks,
+    tok: Any,
+    dev: str,
+    max_batch: int,  # noqa: N803
+) -> tuple[dict, dict]:  # noqa: N803
     from serve.engine import LIBERO_IMAGE_MAP, Engine
 
     with np.load(r["obs_path"]) as z:

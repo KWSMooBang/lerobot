@@ -12,7 +12,12 @@ import numpy as np
 OUT = Path("/outputs/VLA-shortcut-exps/experiments/denoise_attention")
 CACHE = Path("/data0/woosung/datasets/VLA-shortcut-exps/cache/t047_denoise_attn")
 RENDER = Path("/outputs/VLA-shortcut-exps/data/hf_libero_viz_cache/render")  # T008: agentview P per task
-SUITE_DIR = {"goal": "libero_goal", "spatial": "libero_spatial", "object": "libero_object", "long": "libero_10"}
+SUITE_DIR = {
+    "goal": "libero_goal",
+    "spatial": "libero_spatial",
+    "object": "libero_object",
+    "long": "libero_10",
+}
 SUITES = ["goal", "spatial", "object", "long"]
 TYPES = ["agentview", "wrist", "BOS", "instruction", "state", "template", "action"]
 NL, NH, NS, P = 18, 8, 10, 16
@@ -79,9 +84,21 @@ def phase_of_calls(r: dict[str, str], C: int) -> np.ndarray:  # noqa: N803
 def key_calls(r: dict[str, str], C: int) -> list[tuple[int, str]]:  # noqa: N803
     g, rl = events(r)
     if g is not None and rl is not None:
-        ks = [(0, "start"), (max(g - 2, 0), "before grasp"), (g, "grasp"), ((g + rl) // 2, "carry"), (rl, "release")]
+        ks = [
+            (0, "start"),
+            (max(g - 2, 0), "before grasp"),
+            (g, "grasp"),
+            ((g + rl) // 2, "carry"),
+            (rl, "release"),
+        ]
     elif g is not None:
-        ks = [(0, "start"), (max(g - 2, 0), "before grasp"), (g, "grasp"), (min(g + 3, C - 1), "carry"), (C - 1, "last")]
+        ks = [
+            (0, "start"),
+            (max(g - 2, 0), "before grasp"),
+            (g, "grasp"),
+            (min(g + 3, C - 1), "carry"),
+            (C - 1, "last"),
+        ]
     else:
         ks = [(0, "start"), (C // 4, "q25"), (C // 2, "q50"), (3 * C // 4, "q75"), (C - 1, "last")]
     return [(min(max(c, 0), C - 1), k) for c, k in ks]
@@ -131,7 +148,9 @@ def disk_mask(rc: np.ndarray, radius: float, hw: int = 360) -> np.ndarray:
     return (d <= radius).reshape(-1)
 
 
-def ci95(x: np.ndarray, axis: int = 0, n_boot: int = 1000, seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def ci95(
+    x: np.ndarray, axis: int = 0, n_boot: int = 1000, seed: int = 0
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Mean and bootstrap 95 % interval over `axis` (episodes), ignoring NaN rows."""
     x = np.moveaxis(np.asarray(x, np.float64), axis, 0)
     ok = ~np.isnan(x).reshape(len(x), -1).any(1)

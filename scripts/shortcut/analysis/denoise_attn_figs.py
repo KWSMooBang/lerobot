@@ -1,4 +1,4 @@
-# ruff: noqa: N806
+# ruff: noqa: N803, N806
 """T047 stage 2b (CPU): the four analyses as figures, tables and numbers.json, from <cache>/agg/agg.npz.
 
   1 head × step       figures/<suite>/1_*.png, figures/compare/1_*.png, tables/head_step_delta.csv, head_role_flip.csv
@@ -28,8 +28,32 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from denoise_attn_common import (  # noqa: E402
-    AG_HEADS, AG_MAPS, CACHE, COMP, GROUPS, HEAD_LAYERS, KEY_HEADS, NH, NL, NS, OUT, P, PHASES, SERIES, STEP_T,
-    SUITES, TYPES, WR_HEADS, WR_MAPS, camera_matrix, ci95, events, key_calls, load_steps, project, read_episodes,
+    AG_HEADS,
+    AG_MAPS,
+    CACHE,
+    COMP,
+    GROUPS,
+    HEAD_LAYERS,
+    KEY_HEADS,
+    NH,
+    NL,
+    NS,
+    OUT,
+    PHASES,
+    SERIES,
+    STEP_T,
+    SUITES,
+    TYPES,
+    WR_HEADS,
+    WR_MAPS,
+    P,
+    camera_matrix,
+    ci95,
+    events,
+    key_calls,
+    load_steps,
+    project,
+    read_episodes,
 )  # fmt: skip
 
 FIG = OUT / "figures"
@@ -47,7 +71,7 @@ MAIN_TYPES = ["agentview", "wrist", "instruction", "state", "action"]
 TAUS = (0.025, 0.05, 0.1)
 TAU = 0.05
 STEPS = np.arange(NS)
-STEP_LABEL = [f"{k}\nt={STEP_T[k]:.1f}" for k in range(NS)]
+STEP_LABEL = [str(k) for k in range(NS)]  # t = 1 − k/10 is stated in the axis titles
 INK, INK2 = "#191919", "#666666"
 plt.rcParams.update({
     "font.size": 9, "axes.titlesize": 9, "axes.labelsize": 9, "axes.edgecolor": "#bbbbbb", "axes.labelcolor": INK2,
@@ -79,7 +103,9 @@ class Data:
         xd = self.z["xd"]
         self.decided = {tau: decided_step(xd, tau) for tau in TAUS}
 
-    def eps(self, suite: str | None = None, group: str | None = "train10", out3: str | None = None) -> np.ndarray:
+    def eps(
+        self, suite: str | None = None, group: str | None = "train10", out3: str | None = None
+    ) -> np.ndarray:
         m = np.ones(self.E, bool)
         if suite:
             m &= self.suite == suite
@@ -99,12 +125,12 @@ class Data:
             lo, hi = self.bounds[e], self.bounds[e + 1]
             xe = x[lo:hi] if call_mask is None else x[lo:hi][call_mask[lo:hi]]
             if len(xe):
-                with np.errstate(invalid="ignore"), _quiet():
+                with np.errstate(invalid="ignore"), _Quiet():
                     out[e] = np.nanmean(xe, 0)
         return out
 
 
-class _quiet:
+class _Quiet:
     def __enter__(self) -> None:
         import warnings
 
@@ -136,7 +162,9 @@ def save(fig: Any, path: Path) -> None:
     plt.close(fig)
 
 
-def band(ax: Any, x: np.ndarray, data: np.ndarray, color: str, label: str | None = None, ls: str = "-") -> np.ndarray:
+def band(
+    ax: Any, x: np.ndarray, data: np.ndarray, color: str, label: str | None = None, ls: str = "-"
+) -> np.ndarray:
     """Mean over episodes (axis 0) with a bootstrap 95 % band; returns the mean."""
     m, lo, hi = ci95(data)
     ax.fill_between(x, lo, hi, color=color, alpha=0.18, lw=0)
@@ -222,7 +250,9 @@ def fig1(D: Data) -> None:
         axs.flat[-1].legend(h_, l_, loc="center", title="input type")
         fig.supxlabel("denoising step (0 = noisiest, t = 1 … 9 = last, t = 0.1)")
         fig.supylabel("share of the head's attention (%)")
-        fig.suptitle(f"{s} train10: key heads — where each head's attention goes, per denoising step (mean of {len(e)} ep)")
+        fig.suptitle(
+            f"{s} train10: key heads — where each head's attention goes, per denoising step (mean of {len(e)} ep)"
+        )
         save(fig, FIG / s / "1_key_heads_stacked.png")
         # c) key heads: main type with 95 % CI + the two types that change most
         fig, axs = plt.subplots(2, 6, figsize=(17, 6.2))
@@ -236,7 +266,7 @@ def fig1(D: Data) -> None:
             ax.legend(fontsize=7)
             step_axis(ax, labels=False)
         axs.flat[-1].axis("off")
-        fig.supxlabel("denoising step (0 = noisiest … 9 = last)")
+        fig.supxlabel("denoising step (0 = noisiest, t = 1 … 9 = last, t = 0.1; t = 1 − step/10)")
         fig.supylabel("share (%), mean ± 95 % CI over episodes")
         fig.suptitle(f"{s} train10: key heads — main type and the two types that change most across steps")
         save(fig, FIG / s / "1_key_heads_profile.png")
@@ -259,7 +289,9 @@ def fig1(D: Data) -> None:
             ax.set_yticklabels([f"L{L}" for L in range(NL)] if s == "goal" else [], fontsize=6)
             ax.grid(False)
         fig.colorbar(im, ax=axs, shrink=0.7, label="last − first step (pp)")
-        fig.suptitle(f"{t}: share at step 9 − step 0 per layer × head, train10 of each suite (shared colour range)")
+        fig.suptitle(
+            f"{t}: share at step 9 − step 0 per layer × head, train10 of each suite (shared colour range)"
+        )
         save(fig, FIG / "compare" / f"1_delta_{t}.png")
     # compare: key heads main type per suite
     fig, axs = plt.subplots(2, 6, figsize=(17, 6.2))
@@ -273,7 +305,7 @@ def fig1(D: Data) -> None:
         step_axis(ax, labels=False)
     axs.flat[0].legend(fontsize=7)
     axs.flat[-1].axis("off")
-    fig.supxlabel("denoising step (0 = noisiest … 9 = last)")
+    fig.supxlabel("denoising step (0 = noisiest, t = 1 … 9 = last, t = 0.1; t = 1 − step/10)")
     fig.supylabel("share (%), mean ± 95 % CI over episodes")
     fig.suptitle("Key heads: their main input type across denoising steps, by suite (train10)")
     save(fig, FIG / "compare" / "1_key_heads_by_suite.png")
@@ -290,8 +322,16 @@ def fig1(D: Data) -> None:
         top = sorted((r for r in rows_delta if r["suite"] == s), key=lambda r: -abs(r["delta_pp"]))[:8]
         kh = {}
         for L, h, t in KEY_HEADS:
-            r = next(x for x in rows_delta if x["suite"] == s and x["layer"] == L and x["head"] == h and x["type"] == t)
-            ra = next(x for x in rows_delta if x["suite"] == s and x["layer"] == L and x["head"] == h and x["type"] == "action")
+            r = next(
+                x
+                for x in rows_delta
+                if x["suite"] == s and x["layer"] == L and x["head"] == h and x["type"] == t
+            )
+            ra = next(
+                x
+                for x in rows_delta
+                if x["suite"] == s and x["layer"] == L and x["head"] == h and x["type"] == "action"
+            )
             kh[f"L{L}H{h}_{t}"] = {"step0": r["step0_pct"], "step9": r["step9_pct"], "delta": r["delta_pp"],
                                    "ci": [r["ci_lo"], r["ci_hi"]], "action_step0": ra["step0_pct"], "action_step9": ra["step9_pct"]}  # fmt: skip
         n1[s] = {"n_role_flips": len(flips), "role_flips": [f"L{r['layer']}H{r['head']} {r['dominant_step0']}({r['share_step0_pct']})→{r['dominant_step9']}({r['share_step9_pct']})" for r in flips],
@@ -308,7 +348,9 @@ def _grid_types_series(D: Data, groups: dict[str, tuple[np.ndarray, str]], title
     """rows = types, cols = series; lines = groups {label: (per-episode series (n, 10, S, 7), colour)}."""
     ser_idx = ser_idx if ser_idx is not None else list(range(len(GROUPS)))
     types = types or MAIN_TYPES
-    fig, axs = plt.subplots(len(types), len(ser_idx), figsize=(3.3 * len(ser_idx), 2.3 * len(types)), squeeze=False)
+    fig, axs = plt.subplots(
+        len(types), len(ser_idx), figsize=(3.3 * len(ser_idx), 2.3 * len(types)), squeeze=False
+    )
     res: dict[str, Any] = {}
     for r_, t in enumerate(types):
         j = TYPES.index(t)
@@ -345,13 +387,18 @@ def fig2(D: Data) -> None:
             ax.set_title(ser_title(i))
             step_axis(ax, labels=False)
         axs.flat[0].legend(fontsize=7)
-        fig.supxlabel("denoising step (0 = noisiest … 9 = last)")
+        fig.supxlabel("denoising step (0 = noisiest, t = 1 … 9 = last, t = 0.1; t = 1 − step/10)")
         fig.supylabel("share of attention (%)")
-        fig.suptitle(f"{s} train10 (n={len(e)}): share of each input type per denoising step; layer groups (head mean) and key heads")
+        fig.suptitle(
+            f"{s} train10 (n={len(e)}): share of each input type per denoising step; layer groups (head mean) and key heads"
+        )
         save(fig, FIG / s / "2_types_by_step.png")
         # by phase
         ph = series_of(D.z["ep_phase"][e])  # (n, 3, 10, S, 7)
-        groups = {p: (ph[:, k][~np.isnan(ph[:, k]).reshape(len(e), -1).any(1)], PHASE_COLOR[p]) for k, p in enumerate(PHASES)}
+        groups = {
+            p: (ph[:, k][~np.isnan(ph[:, k]).reshape(len(e), -1).any(1)], PHASE_COLOR[p])
+            for k, p in enumerate(PHASES)
+        }
         n_ev = {p: len(v[0]) for p, v in groups.items()}
         n_noev = int(sum(np.isnan(D.z["ep_phase"][x, 0]).all() for x in e))
         title = (f"{s} train10 by phase (T025 events): episodes with the phase {n_ev}; "
@@ -365,8 +412,20 @@ def fig2(D: Data) -> None:
     # compare suites
     groups = {s: (series_of(D.z["ep_mean"][D.eps(s)]), SUITE_COLOR[s]) for s in SUITES}
     n2["suite"] = _grid_types_series(D, groups, "Suites compared (train10)", FIG / "compare" / "2_suites.png")
-    _grid_types_series(D, groups, "Suites compared (train10), key heads", FIG / "compare" / "2_suites_key_heads.png", ser_idx=kh_idx[:6])
-    _grid_types_series(D, groups, "Suites compared (train10), key heads", FIG / "compare" / "2_suites_key_heads_b.png", ser_idx=kh_idx[6:])
+    _grid_types_series(
+        D,
+        groups,
+        "Suites compared (train10), key heads",
+        FIG / "compare" / "2_suites_key_heads.png",
+        ser_idx=kh_idx[:6],
+    )
+    _grid_types_series(
+        D,
+        groups,
+        "Suites compared (train10), key heads",
+        FIG / "compare" / "2_suites_key_heads_b.png",
+        ser_idx=kh_idx[6:],
+    )
     # phase compare: each suite's phase lines in one figure per type (all L)
     fig, axs = plt.subplots(len(MAIN_TYPES), 4, figsize=(13, 11), sharey="row")
     for c_, s in enumerate(SUITES):
@@ -388,7 +447,10 @@ def fig2(D: Data) -> None:
     save(fig, FIG / "compare" / "2_phase_suites.png")
     # cand31 outcome
     groups = {o: (series_of(D.z["ep_mean"][D.eps("goal", "cand31", o)]), OUTC_COLOR[o]) for o in OUTC[:3]}
-    groups["train10"] = (series_of(D.z["ep_mean"][D.eps("goal", "train10", "success")]), OUTC_COLOR["train10"])
+    groups["train10"] = (
+        series_of(D.z["ep_mean"][D.eps("goal", "train10", "success")]),
+        OUTC_COLOR["train10"],
+    )
     t_ = ("Goal cand31 by outcome (new = new goal reached, trained = a training task's goal instead, nothing = neither); "
           "train10 = Goal training tasks, successful episodes")  # fmt: skip
     n2["outcome"] = _grid_types_series(D, groups, t_, FIG / "goal" / "2_outcome_cand31.png")
@@ -404,7 +466,12 @@ def fig2(D: Data) -> None:
             a = groups["new"][0][:, :, i, j] * 100
             b = groups["trained"][0][:, :, i, j] * 100
             rng = np.random.default_rng(0)
-            bs = np.stack([a[rng.integers(0, len(a), len(a))].mean(0) - b[rng.integers(0, len(b), len(b))].mean(0) for _ in range(1000)])
+            bs = np.stack(
+                [
+                    a[rng.integers(0, len(a), len(a))].mean(0) - b[rng.integers(0, len(b), len(b))].mean(0)
+                    for _ in range(1000)
+                ]
+            )
             m = a.mean(0) - b.mean(0)
             ax.fill_between(STEPS, *np.percentile(bs, [2.5, 97.5], 0), color=CAT[2], alpha=0.18, lw=0)
             ax.plot(STEPS, m, color=CAT[2], ls=ls, label=SERIES[i])
@@ -413,7 +480,9 @@ def fig2(D: Data) -> None:
         ax.set_title(f"{t}: new − trained (pp)")
         step_axis(ax, labels=False)
         ax.legend(fontsize=7)
-    fig.suptitle("Goal cand31: new − trained per denoising step (solid all layers, dashed L0–5), 95 % bootstrap CI")
+    fig.suptitle(
+        "Goal cand31: new − trained per denoising step (solid all layers, dashed L0–5), 95 % bootstrap CI"
+    )
     save(fig, FIG / "goal" / "2_outcome_new_minus_trained.png")
     n2["outcome_new_minus_trained_step0_step9"] = diff_res
     NUM["2_situations"] = n2
@@ -460,9 +529,12 @@ def example_one(args: tuple[dict[str, str], str]) -> str:
     col = {"gripper": (236, 70, 71), "object": (0, 138, 23), "destination": (37, 125, 224)}
     for cam_i, cam in enumerate(("agentview", "wrist")):
         heads = AG_HEADS if cam == "agentview" else WR_HEADS
-        names = (AG_MAPS if cam == "agentview" else WR_MAPS)
+        names = AG_MAPS if cam == "agentview" else WR_MAPS
         sl = slice(cam_i * 256, (cam_i + 1) * 256)
-        for part, idx in (("groups", range(len(GROUPS))), ("heads", range(len(GROUPS), len(GROUPS) + len(heads)))):
+        for part, idx in (
+            ("groups", range(len(GROUPS))),
+            ("heads", range(len(GROUPS), len(GROUPS) + len(heads))),
+        ):
             cols = [(i, k) for i in idx for k in EX_STEPS]
             LM, TM = 110, 60
             W, H = LM + len(cols) * TILE, TM + len(kc) * TILE
@@ -500,7 +572,13 @@ def example_one(args: tuple[dict[str, str], str]) -> str:
             footer = np.full((40, W, 3), 255, np.uint8)
             _txt(footer, head, (6, 16), 0.45, (25, 25, 25))
             if cam == "agentview":
-                _txt(footer, "circles: red = gripper (eef at this call), green = object (eef at grasp), blue = destination (eef at release)", (6, 34), 0.4, (90, 90, 90))
+                _txt(
+                    footer,
+                    "circles: red = gripper (eef at this call), green = object (eef at grasp), blue = destination (eef at release)",
+                    (6, 34),
+                    0.4,
+                    (90, 90, 90),
+                )
             out = np.concatenate([footer, canvas])
             p = Path(outdir) / f"3_example_{r['dir'].replace('/', '_')}_{cam}_{part}.jpg"
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -521,7 +599,11 @@ def pick_examples(D: Data) -> list[dict[str, str]]:
             ex.append(next(r for r in cand if r["task"] == tk))
     # cand31: one new, one trained (same candidate if possible)
     for o in ("new", "trained"):
-        c = [r for i, r in enumerate(D.rows) if r["group"] == "cand31" and r["outcome3"] == o and all(x is not None for x in events(r))]
+        c = [
+            r
+            for i, r in enumerate(D.rows)
+            if r["group"] == "cand31" and r["outcome3"] == o and all(x is not None for x in events(r))
+        ]
         if c:
             ex.append(c[0])
     return ex
@@ -558,7 +640,10 @@ def fig3(D: Data, workers: int) -> None:
                     x = x[~np.isnan(x).any(1)]
                     if len(x):
                         m = band(ax, STEPS, x, REG_COLOR[rg], f"{rg} (n={len(x)} ep)")
-                        res_s[f"{sname.split(' (')[0]}|{mname}|{rg}"] = [round(float(m[0]), 2), round(float(m[-1]), 2)]
+                        res_s[f"{sname.split(' (')[0]}|{mname}|{rg}"] = [
+                            round(float(m[0]), 2),
+                            round(float(m[-1]), 2),
+                        ]
                 ax.axhline(1, color=INK2, lw=0.8, ls=":")
                 step_axis(ax, labels=False)
                 if r_ == 0:
@@ -566,7 +651,7 @@ def fig3(D: Data, workers: int) -> None:
                 if c_ == 0:
                     ax.set_ylabel(sname.replace(" (", "\n("), fontsize=8)
             axs[r_, 0].legend(fontsize=7)
-        fig.supxlabel("denoising step (0 = noisiest … 9 = last)")
+        fig.supxlabel("denoising step (0 = noisiest, t = 1 … 9 = last, t = 0.1; t = 1 − step/10)")
         fig.suptitle(f"{s} train10: agentview attention inside a 1.5-patch disk around each point ÷ the disk's area "
                      "(1 = chance, dotted). Gripper = eef at the call, object = eef at the grasp call, destination = eef at "
                      "the release call, projected with the sim camera", fontsize=9)  # fmt: skip
@@ -575,7 +660,7 @@ def fig3(D: Data, workers: int) -> None:
         # centred crops (gripper all calls, object before grasp, destination carrying)
         for name, arr, sub in (("gripper", D.z["crop_grip"][e][:, 3], "all calls"), ("object", D.z["crop_obj"][e], "calls before grasp"),
                                ("destination", D.z["crop_dst"][e], "carrying calls")):  # fmt: skip
-            with _quiet():
+            with _Quiet():
                 mean = np.nanmean(arr, 0)  # (10, M, 11, 11)
             n_ok = int((~np.isnan(arr).all((1, 2, 3, 4))).sum())
             fig, axs = plt.subplots(len(AG_MAPS), NS, figsize=(NS * 1.2, len(AG_MAPS) * 1.25))
@@ -601,7 +686,7 @@ def fig3(D: Data, workers: int) -> None:
         # phase-mean overlays on the mean frame
         for cam, key, names in (("agentview", "ph_ag", AG_MAPS), ("wrist", "ph_wr", WR_MAPS)):
             arr = D.z[key][e].astype(np.float32)  # (n, 4, 10, M, 256)
-            with _quiet():
+            with _Quiet():
                 mean = np.nanmean(arr, 0)
             bg = mean_frame(D, e, cam)
             for part, idx in (("groups", range(len(GROUPS))), ("heads", range(len(GROUPS), len(names)))):
@@ -634,13 +719,18 @@ def fig3(D: Data, workers: int) -> None:
                 x = x[~np.isnan(x).any(1)]
                 if len(x):
                     m = band(ax, STEPS, x, PHASE_COLOR[p], p)
-                    n3.setdefault("wrist_finger", {}).setdefault(s, {})[f"{mname}|{p}"] = [round(float(m[0]), 1), round(float(m[-1]), 1)]
+                    n3.setdefault("wrist_finger", {}).setdefault(s, {})[f"{mname}|{p}"] = [
+                        round(float(m[0]), 1),
+                        round(float(m[-1]), 1),
+                    ]
             ax.axhline(48 / 256 * 100, color=INK2, lw=0.8, ls=":")
             ax.set_title(mname)
             step_axis(ax, labels=False)
         axs[0].legend(fontsize=7)
         axs[0].set_ylabel("% of wrist attention\nin the finger band")
-        fig.suptitle(f"{s} train10: wrist attention on the gripper-finger band (bottom 3 patch rows; dotted = area 18.75 %)")
+        fig.suptitle(
+            f"{s} train10: wrist attention on the gripper-finger band (bottom 3 patch rows; dotted = area 18.75 %)"
+        )
         save(fig, FIG / s / "3_wrist_finger.png")
     # compare suites: gripper vs object / destination enrichment ratio per step (all-L and L4H0, L8H7)
     fig, axs = plt.subplots(2, 4, figsize=(14, 5.8))
@@ -651,19 +741,26 @@ def fig3(D: Data, workers: int) -> None:
             for s in SUITES:
                 e = D.eps(s)
                 cm = D.calls_of(e)
-                a = D.ep_avg(enr[:, :, mi, ["gripper", "object", "destination"].index(regs[1])], cm & smask)[e]
+                a = D.ep_avg(enr[:, :, mi, ["gripper", "object", "destination"].index(regs[1])], cm & smask)[
+                    e
+                ]
                 b = D.ep_avg(enr[:, :, mi, 0], cm & smask)[e]
                 ok = ~(np.isnan(a).any(1) | np.isnan(b).any(1))
                 if ok.sum() > 1:
                     m = band(ax, STEPS, np.log2(a[ok] / b[ok]), SUITE_COLOR[s], f"{s} (n={ok.sum()})")
-                    n3.setdefault("log2_ratio", {})[f"{s}|{sname.split(' (')[0]}|{mname}"] = [round(float(m[0]), 2), round(float(m[-1]), 2)]
+                    n3.setdefault("log2_ratio", {})[f"{s}|{sname.split(' (')[0]}|{mname}"] = [
+                        round(float(m[0]), 2),
+                        round(float(m[-1]), 2),
+                    ]
             ax.axhline(0, color=INK2, lw=0.8)
-            ax.set_title(f"{mname}: log2({regs[1]} / gripper)" if r_ == 0 else f"{mname}: log2({regs[1]} / gripper)")
+            ax.set_title(
+                f"{mname}: log2({regs[1]} / gripper)" if r_ == 0 else f"{mname}: log2({regs[1]} / gripper)"
+            )
             step_axis(ax, labels=False)
             if c_ == 0:
                 ax.set_ylabel(sname.replace(" (", "\n("), fontsize=8)
         axs[r_, 0].legend(fontsize=7)
-    fig.supxlabel("denoising step (0 = noisiest … 9 = last)")
+    fig.supxlabel("denoising step (0 = noisiest, t = 1 … 9 = last, t = 0.1; t = 1 − step/10)")
     fig.suptitle("Does the agentview attention sit more on the target than on the gripper? log2 of the enrichment ratio "
                  "(> 0: more on the object / destination); per episode, mean ± 95 % CI", fontsize=9)  # fmt: skip
     save(fig, FIG / "compare" / "3_target_vs_gripper.png")
@@ -774,57 +871,63 @@ def fig4(D: Data) -> None:
             ("_key_heads", [(SERIES.index("L8H7"), "agentview"), (SERIES.index("L4H0"), "agentview"),
                             (SERIES.index("L6H2"), "state"), (SERIES.index("L13H3"), "wrist")])]  # fmt: skip
     for suffix, cols in cfgs:
-      fig, axs = plt.subplots(len(COMP), 4, figsize=(14, 9), sharex=True)
-      for c_, comp in enumerate(COMP):
-        d = dec[:, c_]
-        for col_i, (si, t) in enumerate(cols):
-            ax = axs[c_, col_i]
-            j = TYPES.index(t)
-            for s in SUITES:
-                e = D.eps(s)
-                cm = D.calls_of(e)
-                x = ser[:, :, si, j] * 100
-                dx = np.full_like(x, np.nan)
-                dx[:, 1:] = x[:, 1:] - x[:, :-1]  # change into step k
-                ok = cm & (d >= 1) & (d <= 8)
-                with _quiet():
-                    base = np.nanmean(dx[ok], 0)  # generic step profile of the same calls
-                res = dx - base
-                al = np.full((len(x), len(rel)), np.nan)
-                for ri, r0 in enumerate(rel):
-                    k = d + r0
-                    v = (k >= 1) & (k < NS) & ok
-                    al[v, ri] = res[np.where(v)[0], k[v]]
-                pe = D.ep_avg(al, ok)[e]
-                pe = pe[~np.isnan(pe).all(1)]
-                with _quiet():
-                    m = np.nanmean(pe, 0)
-                    se = np.nanstd(pe, 0) / np.sqrt(np.sum(~np.isnan(pe), 0))
-                ax.fill_between(rel, m - 1.96 * se, m + 1.96 * se, color=SUITE_COLOR[s], alpha=0.15, lw=0)
-                ax.plot(rel, m, color=SUITE_COLOR[s], label=f"{s} ({ok.sum()} calls)", marker="o", ms=3)
-                n4["aligned"][f"{s}|{comp}|{SERIES[si]}|{t}"] = {int(r0): round(float(v_), 3) for r0, v_ in zip(rel, m, strict=True)}
-                # mean step-to-step change of this series, for scale
-                n4.setdefault("mean_abs_change_per_step", {})[f"{s}|{SERIES[si]}|{t}"] = round(float(np.nanmean(np.abs(dx[cm]))), 3)
-            ax.axvline(0, color=INK2, lw=0.8, ls=":")
-            ax.axhline(0, color=INK2, lw=0.8)
-            if c_ == 0:
-                ax.set_title(f"{t} ({ser_title(si)})")
-            if col_i == 0:
-                ax.set_ylabel(f"{comp}\nextra change into step (pp)")
-            if c_ == len(COMP) - 1:
-                ax.set_xlabel("step − decided step")
-        axs[c_, 0].legend(fontsize=6)
-      fig.suptitle(f"Is there an extra attention change at the step where the action is decided (τ = {TAU})? Change of "
+        fig, axs = plt.subplots(len(COMP), 4, figsize=(14, 9), sharex=True)
+        for c_, comp in enumerate(COMP):
+            d = dec[:, c_]
+            for col_i, (si, t) in enumerate(cols):
+                ax = axs[c_, col_i]
+                j = TYPES.index(t)
+                for s in SUITES:
+                    e = D.eps(s)
+                    cm = D.calls_of(e)
+                    x = ser[:, :, si, j] * 100
+                    dx = np.full_like(x, np.nan)
+                    dx[:, 1:] = x[:, 1:] - x[:, :-1]  # change into step k
+                    ok = cm & (d >= 1) & (d <= 8)
+                    with _Quiet():
+                        base = np.nanmean(dx[ok], 0)  # generic step profile of the same calls
+                    res = dx - base
+                    al = np.full((len(x), len(rel)), np.nan)
+                    for ri, r0 in enumerate(rel):
+                        k = d + r0
+                        v = (k >= 1) & (k < NS) & ok
+                        al[v, ri] = res[np.where(v)[0], k[v]]
+                    pe = D.ep_avg(al, ok)[e]
+                    pe = pe[~np.isnan(pe).all(1)]
+                    with _Quiet():
+                        m = np.nanmean(pe, 0)
+                        se = np.nanstd(pe, 0) / np.sqrt(np.sum(~np.isnan(pe), 0))
+                    ax.fill_between(rel, m - 1.96 * se, m + 1.96 * se, color=SUITE_COLOR[s], alpha=0.15, lw=0)
+                    ax.plot(rel, m, color=SUITE_COLOR[s], label=f"{s} ({ok.sum()} calls)", marker="o", ms=3)
+                    n4["aligned"][f"{s}|{comp}|{SERIES[si]}|{t}"] = {
+                        int(r0): round(float(v_), 3) for r0, v_ in zip(rel, m, strict=True)
+                    }
+                    # mean step-to-step change of this series, for scale
+                    n4.setdefault("mean_abs_change_per_step", {})[f"{s}|{SERIES[si]}|{t}"] = round(
+                        float(np.nanmean(np.abs(dx[cm]))), 3
+                    )
+                ax.axvline(0, color=INK2, lw=0.8, ls=":")
+                ax.axhline(0, color=INK2, lw=0.8)
+                if c_ == 0:
+                    ax.set_title(f"{t} ({ser_title(si)})")
+                if col_i == 0:
+                    ax.set_ylabel(f"{comp}\nextra change into step (pp)")
+                if c_ == len(COMP) - 1:
+                    ax.set_xlabel("step − decided step")
+            axs[c_, 0].legend(fontsize=6)
+        fig.suptitle(f"Is there an extra attention change at the step where the action is decided (τ = {TAU})? Change of "
                    "the share into each step minus the average change into that step (same calls), aligned on the "
                    "decided step (0 = decided step; calls decided at steps 1–8); mean ± 1.96 SE over episodes", fontsize=9)  # fmt: skip
-      save(fig, FIG / "compare" / f"4_attention_aligned_on_decided{suffix}.png")
+        save(fig, FIG / "compare" / f"4_attention_aligned_on_decided{suffix}.png")
     # correlation: per call, decided step (translation) vs share at step k (agentview, state), within suite
     corr = {}
     for s in SUITES:
         cm = D.calls_of(D.eps(s))
         for t in ("agentview", "wrist", "state", "action"):
             j = TYPES.index(t)
-            corr[f"{s}|{t}"] = [round(float(np.corrcoef(dec[cm, 0], ser[cm, k, 3, j])[0, 1]), 3) for k in (0, 4, 9)]
+            corr[f"{s}|{t}"] = [
+                round(float(np.corrcoef(dec[cm, 0], ser[cm, k, 3, j])[0, 1]), 3) for k in (0, 4, 9)
+            ]
     n4["corr_decided_translation_vs_share_step0_4_9"] = corr
     # 4e cand31 outcome
     fig, axs = plt.subplots(1, 3, figsize=(13, 3.6), sharey=True)
@@ -836,13 +939,19 @@ def fig4(D: Data) -> None:
             band(ax, STEPS, x, OUTC_COLOR[o], f"{o} (n={len(e)})")
             de = D.ep_avg(dec[:, c_].astype(float), D.calls_of(e))[e]
             m, lo, hi = ci95(de)
-            n4.setdefault("outcome_decided_step", {})[f"{o}|{comp}"] = [round(float(m), 2), round(float(lo), 2), round(float(hi), 2)]
+            n4.setdefault("outcome_decided_step", {})[f"{o}|{comp}"] = [
+                round(float(m), 2),
+                round(float(lo), 2),
+                round(float(hi), 2),
+            ]
             n4.setdefault("outcome_xd_step0", {})[f"{o}|{comp}"] = round(float(np.mean(x[:, 0])), 4)
         ax.set_title(comp)
         step_axis(ax)
     axs[0].legend(fontsize=7)
     axs[0].set_ylabel("RMS distance of x̂ to the final action")
-    fig.suptitle("Goal cand31 by outcome vs train10 successes: distance of x̂(step) to the final action", fontsize=9)
+    fig.suptitle(
+        "Goal cand31 by outcome vs train10 successes: distance of x̂(step) to the final action", fontsize=9
+    )
     save(fig, FIG / "goal" / "4_outcome_xhat_distance.png")
     # suite compare of distance curves
     fig, axs = plt.subplots(1, 3, figsize=(13, 3.6), sharey=True)
@@ -850,8 +959,12 @@ def fig4(D: Data) -> None:
         for s in SUITES:
             e = D.eps(s)
             band(axs[c_], STEPS, D.ep_avg(xd[:, :, c_], D.calls_of(e))[e], SUITE_COLOR[s], s)
-            n4.setdefault("xd_mean_by_step", {})[f"{s}|{comp}"] = [round(float(v), 4) for v in D.ep_avg(xd[:, :, c_], D.calls_of(e))[e].mean(0)]
-            n4.setdefault("step_change_by_step", {})[f"{s}|{comp}"] = [round(float(v), 4) for v in np.nanmean(D.ep_avg(xs[:, :, c_], D.calls_of(e))[e], 0)]
+            n4.setdefault("xd_mean_by_step", {})[f"{s}|{comp}"] = [
+                round(float(v), 4) for v in D.ep_avg(xd[:, :, c_], D.calls_of(e))[e].mean(0)
+            ]
+            n4.setdefault("step_change_by_step", {})[f"{s}|{comp}"] = [
+                round(float(v), 4) for v in np.nanmean(D.ep_avg(xs[:, :, c_], D.calls_of(e))[e], 0)
+            ]
         axs[c_].set_title(comp)
         step_axis(axs[c_])
     axs[0].legend(fontsize=7)
@@ -875,7 +988,10 @@ def earlier(D: Data) -> None:
            for t in ("agentview", "wrist", "state", "action", "instruction")}  # fmt: skip
     res.update({f"allL_{t}": [round(float(allL[0, TYPES.index(t)]), 1), round(float(allL[-1, TYPES.index(t)]), 1)]
                 for t in ("instruction", "action")})  # fmt: skip
-    res["L16_instruction"] = [round(float(em[:, 0, 16, :, 3].mean() * 100), 1), round(float(em[:, -1, 16, :, 3].mean() * 100), 1)]
+    res["L16_instruction"] = [
+        round(float(em[:, 0, 16, :, 3].mean() * 100), 1),
+        round(float(em[:, -1, 16, :, 3].mean() * 100), 1),
+    ]
     res["earlier_reported"] = {"L4_agentview": [28, 11], "L4_wrist": [25, 6], "L4_state": [13.5, 3.2], "L4_action": [5, 63],
                                "instruction": [4.2, 3.4], "allL_action": [27, 44]}  # fmt: skip
     res["episodes"] = len(e)
@@ -906,7 +1022,7 @@ def main() -> None:
     if "3" in only:
         fig3(D, a.workers)
         print("done 3", flush=True)
-    numf.write_text(json.dumps(NUM, indent=1, ensure_ascii=False))
+    numf.write_text(json.dumps(NUM, indent=1, ensure_ascii=False, default=float))
 
 
 if __name__ == "__main__":
