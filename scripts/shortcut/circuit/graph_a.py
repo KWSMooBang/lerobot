@@ -22,6 +22,15 @@ Graph effect  T_g(u) = D(u) + Σ_feat w(u→v) T_g(v)/a_v + Σ_agg w(u→e)  (to
               derivative at the first MLP a path meets makes T_g ≡ TE exactly (identity check). "Explained" = the
               same recursion through feature nodes only (error/rest per-unit effect set to 0): the share of each node's
               real effect carried by paths through selected, interpretable features.
+Mechanism split (--mech, T073): every direct edge and D is also computed with gradients stopped through
+              (1) action-expert attention probabilities, (2) also VLM attention probabilities, (3) also the RMSNorm
+              scales. Telescoping gives an exact split of each first-order edge:
+                qk_ae  = live − (1)      the source moves action-expert attention scores (QK)
+                qk_vlm = (1) − (2)       ... moves VLM attention scores
+                size   = (2) − (3)       ... changes a token's RMS (the norm's scale term)
+                frozen = (3)             frozen attention + frozen norm scales: the local-replacement edge of
+                                         prior work (what is carried, OV / residual), with the same transcoders
+              Mixed paths are assigned in that order.
 Usage: PYTHONPATH=src <venv>/bin/python scripts/shortcut/circuit/graph_a.py --out <dir>
 """
 
@@ -53,13 +62,15 @@ N_PRE_SITES = 17  # VLM layer 17's MLP output never reaches the action expert
 
 def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bool = False,
         prefix_in: Any = None, edit: dict | None = None, grad: dict | None = None, record: dict | None = None,
-        record_p: dict | None = None) -> Any:
+        record_p: dict | None = None, det: tuple = ()) -> Any:
     """π0.5 prefix + denoising step k from x_t.
 
     mlp="live": real MLPs; mlp="frozen": every MLP output is the recorded value fz.pre_mlp / fz.suf_mlp[k] (a
     constant). fix_suf: action-expert attention patterns frozen to fz.suf_P[k]. edit: {("pre"|"suf", L): fn(y)}.
     grad: receives a zero leaf added to every MLP output (keys ("pre", L), ("suf", L)). record: MLP inputs x̃.
     record_p: action-expert attention probabilities per layer.
+    det: stop gradients (values unchanged) through "suf_p" (action-expert attention probabilities), "pre_p" (VLM
+    attention probabilities), "rms" (every RMSNorm scale).
     """
     import torch
     from lrm import _heads, _inv_rms, _merge, _modulation, _norm_ada, _norm_plain, suffix_masks
@@ -67,21 +78,28 @@ def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bo
 
     lm, ae = parts.lm, parts.ae
     edit = edit or {}
+
+    def inv(h_: Any, eps: float) -> Any:
+        r = _inv_rms(h_, eps)
+        return r.detach() if "rms" in det else r
+
     h = fz.prefix_embs if prefix_in is None else prefix_in
     cos, sin = lm.rotary_emb(h, fz.pre_pos)
     ks, vs = [], []
     for i, layer in enumerate(lm.layers):
         att = layer.self_attn
-        x = _norm_plain(layer.input_layernorm, h, _inv_rms(h, layer.input_layernorm.eps))
+        x = _norm_plain(layer.input_layernorm, h, inv(h, layer.input_layernorm.eps))
         q, kk, v = (_heads(pj, x, att.head_dim) for pj in (att.q_proj, att.k_proj, att.v_proj))
         q, kk = apply_rotary_pos_emb(q, kk, cos, sin)
         s = torch.matmul(q, repeat_kv(kk, att.num_key_value_groups).transpose(2, 3)) * att.scaling
         p = torch.softmax(s + fz.pre_mask4d, dim=-1, dtype=torch.float32)
+        if "pre_p" in det:
+            p = p.detach()
         h = h + att.o_proj(_merge(torch.matmul(p, repeat_kv(v, att.num_key_value_groups))))
         ks.append(kk)
         vs.append(v)
         ln2 = layer.post_attention_layernorm
-        xt = _norm_plain(ln2, h, _inv_rms(h, ln2.eps))
+        xt = _norm_plain(ln2, h, inv(h, ln2.eps))
         if record is not None:
             record[("pre", i)] = xt
         y = layer.mlp(xt) if mlp == "live" else fz.pre_mlp[i]
@@ -101,7 +119,7 @@ def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bo
     for i, layer in enumerate(ae.layers):
         att = layer.self_attn
         m1 = _modulation(layer.input_layernorm, cond)
-        xx = _norm_ada(h, _inv_rms(h, layer.input_layernorm.eps), m1)
+        xx = _norm_ada(h, inv(h, layer.input_layernorm.eps), m1)
         q, kk, vv = (_heads(pj, xx, att.head_dim) for pj in (att.q_proj, att.k_proj, att.v_proj))
         q, kk = apply_rotary_pos_emb(q, kk, cos, sin)
         vall = repeat_kv(torch.cat([vs[i], vv], dim=2), att.num_key_value_groups)
@@ -111,11 +129,13 @@ def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bo
             kall = repeat_kv(torch.cat([ks[i], kk], dim=2), att.num_key_value_groups)
             p = torch.softmax(torch.matmul(q, kall.transpose(2, 3)) * att.scaling + mask4d, dim=-1,
                               dtype=torch.float32)
+            if "suf_p" in det:
+                p = p.detach()
         if record_p is not None:
             record_p[i] = p
         h = h + att.o_proj(_merge(torch.matmul(p, vall))) * m1[2]
         m2 = _modulation(layer.post_attention_layernorm, cond)
-        xt = _norm_ada(h, _inv_rms(h, layer.post_attention_layernorm.eps), m2)
+        xt = _norm_ada(h, inv(h, layer.post_attention_layernorm.eps), m2)
         if record is not None:
             record[("suf", i)] = xt
         y = layer.mlp(xt) if mlp == "live" else fz.suf_mlp[k][i]
@@ -127,7 +147,7 @@ def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bo
             y = y + d
         h = h + y * m2[2]
     mf = _modulation(ae.norm, cond)
-    out = _norm_ada(h, _inv_rms(h, ae.norm.eps), mf)[:, -parts.chunk_size :]
+    out = _norm_ada(h, inv(h, ae.norm.eps), mf)[:, -parts.chunk_size :]
     return parts.action_out_proj(out.float())
 
 
@@ -177,10 +197,15 @@ def main() -> None:
     ap.add_argument("--tc-root", default=TC_ROOT)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out-root", default=os.environ.get("SC_OUT_ROOT", "/outputs/VLA-shortcut-exps"))
+    ap.add_argument("--frames", default="", help="csv (obs, ep, frame, suite): custom observations instead of phase2b")
+    ap.add_argument("--mech", action="store_true", help="split edges / D into qk_ae, qk_vlm, size, frozen parts")
+    ap.add_argument("--tc-device", default="gpu", choices=("gpu", "cpu"),
+                    help="cpu: transcoders live on the CPU and are moved to the model GPU one site at a time")
     args = ap.parse_args()
     out = Path(args.out)
     (out / "graphs").mkdir(parents=True, exist_ok=True)
-    os.environ["CUDA_VISIBLE_DEVICES"] = f"{args.gpu},{args.tc_gpu}"  # cuda:0 model, cuda:1 transcoders
+    single = args.tc_device == "cpu"
+    os.environ["CUDA_VISIBLE_DEVICES"] = str(args.gpu) if single else f"{args.gpu},{args.tc_gpu}"  # cuda:0 model
 
     import pandas as pd
     import torch
@@ -198,29 +223,60 @@ def main() -> None:
     t0 = time.time()
     rng = np.random.default_rng(args.seed)
     tg_all = {n: fn for n, _, fn in targets()}
+    tg_all["close@exec"] = lambda v: -v[:10, 6].mean()  # velocity ≈ noise − action: + = toward closing (T073)
     tnames = args.targets.split(",")
     steps = [int(s) for s in args.steps.split(",")]
-    obs_tab = pd.read_csv(Path(args.p2b) / "interventions.csv", usecols=["obs", "ep", "frame", "suite"]) \
-        .drop_duplicates("obs").set_index("obs")
+    if args.frames:
+        obs_tab = pd.read_csv(args.frames).set_index("obs")
+        args.obs = ",".join(str(i) for i in obs_tab.index) if args.obs == "0,3,6,9" else args.obs
+    else:
+        obs_tab = pd.read_csv(Path(args.p2b) / "interventions.csv", usecols=["obs", "ep", "frame", "suite"]) \
+            .drop_duplicates("obs").set_index("obs")
     meta = json.loads((Path(args.tc_root) / "meta_gpu1.json").read_text())
-    summary, edge_checks, d_checks = [], [], []
+    summary, edge_checks, d_checks, mech_checks = [], [], [], []
     with ExitStack() as stack:
-        gpu_lock(stack, [args.gpu, args.tc_gpu], allow_any=True)  # GPUs 1, 2: explicit instruction for this task
+        gpu_lock(stack, [args.gpu] if single else [args.gpu, args.tc_gpu], allow_any=True)  # explicit instruction
         from common import load_policy
 
         m = resolve_model(args.model, Path(args.out_root))
         policy, pre, _post, _ep, _epo, tokenizer, _ = load_policy("pi05", m["ckpt"], "libero_spatial", 10, "cuda",
                                                                  m["adapter"])
         repo, root, rev = dataset_source(Path(args.out_root))
-        ds = LeRobotDataset(repo, root=root, revision=rev, episodes=meta["eval_episodes"])
+        ds_eps = sorted(int(e) for e in obs_tab.ep.unique()) if args.frames else meta["eval_episodes"]
+        ds = LeRobotDataset(repo, root=root, revision=rev, episodes=ds_eps)
         cols = ds.hf_dataset.select_columns(["episode_index", "frame_index"]).to_pandas()
         model = policy.model
         model.to(torch.float32)
         model.paligemma_with_expert.precision = torch.float32
         model.requires_grad_(False)
         parts = Parts.from_model(model)
-        tc_pre, tc_suf = load_transcoders(Path(args.tc_root), "cuda:1")
+        tc_pre, tc_suf = load_transcoders(Path(args.tc_root), "cpu" if single else "cuda:1")
         tcs = {"pre": tc_pre, "suf": tc_suf}
+        resident: list = []
+
+        def R(tc: Any) -> Any:
+            """cpu mode: move this transcoder to the model GPU (keeping at most 2 there); else a no-op."""
+            if not single or tc in resident:
+                return tc
+            tc.to("cuda:0")
+            resident.append(tc)
+            while len(resident) > 2:
+                resident.pop(0).to("cpu")
+            return tc
+
+        def freeze_all(k: int) -> Any:
+            if not single:
+                return freeze_tc(parts, fz, tc_pre, tc_suf, [k])
+            tf = freeze_tc(parts, fz, {}, {}, [])
+            for L, tc in tc_pre.items():
+                t1 = freeze_tc(parts, fz, {L: R(tc)}, {}, [])
+                for f in ("pre_idx", "pre_on", "pre_act", "pre_err"):
+                    getattr(tf, f).update(getattr(t1, f))
+            for L, tc in tc_suf.items():
+                t1 = freeze_tc(parts, fz, {}, {L: R(tc)}, [k])
+                for f in ("suf_idx", "suf_on", "suf_act", "suf_err"):
+                    getattr(tf, f).update(getattr(t1, f))
+            return tf
         cfg = policy.config
 
         for oi in [int(s) for s in args.obs.split(",")]:
@@ -256,7 +312,7 @@ def main() -> None:
                 grp_pre = np.array([f"cam{p_ // 256 + 1}" if p_ < text_off else "text" for p_ in range(lp)])
                 grp_suf = np.array(["act"] * cfg.chunk_size)
             for k in steps:
-                tf = freeze_tc(parts, fz, tc_pre, tc_suf, [k])
+                tf = freeze_all(k)
                 acts = {("pre", L): (tf.pre_idx[L][0], tf.pre_act[L][0]) for L in range(N_PRE_SITES)}
                 acts |= {("suf", L): (tf.suf_idx[(k, L)][0], tf.suf_act[(k, L)][0]) for L in range(18)}
                 errs = {("pre", L): tf.pre_err[L][0] for L in range(N_PRE_SITES)}
@@ -285,9 +341,9 @@ def main() -> None:
                     gproj: dict = {}  # site -> (n_pos, k) W_dec[f] · ∂J/∂y at each active slot (cuda:1)
                     rows = []
                     for (s_, L), (fidx, fact) in acts.items():
-                        tc = tcs[s_][L]
+                        tc = R(tcs[s_][L])
                         gp = torch.gather(g_site[(s_, L)].to(tc.W_dec.device) @ tc.W_dec.T, 1, fidx) * (fact > 0)
-                        gproj[(s_, L)] = gp
+                        gproj[(s_, L)] = gp.to("cuda:0") if single else gp
                         pp, ss = np.nonzero(fact.cpu().numpy() > 0)
                         rows.append(pd.DataFrame(dict(
                             stream=s_, layer=L, pos=pp, slot=ss, feature=fidx.cpu().numpy()[pp, ss],
@@ -327,7 +383,7 @@ def main() -> None:
                     # per-site structures: selected-node decoder rows (M: node × position weights), unselected mask
                     site_st: dict = {}
                     for (s_, L), (fidx, fact) in acts.items():
-                        tc = tcs[s_][L]
+                        tc = R(tcs[s_][L])
                         here = allf[(allf.stream == s_) & (allf.layer == L)]
                         hs = here[here.node >= 0]
                         ids = np.sort(hs.node.unique())
@@ -347,7 +403,7 @@ def main() -> None:
                         site_st[(s_, L)] = dict(
                             ids=ids, M=M, feat=fsel, W=tc.W_dec[torch.tensor(fsel, device=tc.W_dec.device)].to("cuda:0"),
                             Yf=(z @ tc.W_dec).to("cuda:0"), unsel=unsel, rest=nid[("rest", s_, L)], err=nid[("err", s_, L)])
-                        sel.loc[nid[("rest", s_, L)], "te"] = float((gproj[(s_, L)] * fact * unsel).sum())
+                        sel.loc[nid[("rest", s_, L)], "te"] = float((gproj[(s_, L)].to(fact.device) * fact * unsel).sum())
                     in_ids = sel.index[kinds == "in"].to_numpy()
                     in_pos = torch.tensor(sel.loc[in_ids, "pos"].astype(int).to_numpy(), device="cuda:0")
                     inrest_id = int(np.nonzero(kinds == "inrest")[0][0])
@@ -390,7 +446,7 @@ def main() -> None:
 
                     cot: dict = {}  # node -> (site, positions tensor | None, cotangent on x̃ rows)
                     for (s_, L), st in site_st.items():
-                        tc = tcs[s_][L]
+                        tc = R(tcs[s_][L])
                         dev = tc.W_enc.device
                         sc = enc_eff(tc)
                         fidx, fact = acts[(s_, L)]
@@ -399,10 +455,12 @@ def main() -> None:
                         for v_, hv in here.groupby("node"):
                             pv = torch.tensor(hv.pos.to_numpy(), device=dev)
                             w = tc.W_enc[int(hv.feature.iloc[0])] * sc
-                            cot[v_] = ((s_, L), pv, gp[pv, torch.tensor(hv.slot.to_numpy(), device=dev)][:, None] * w[None])
+                            cot[v_] = ((s_, L), pv, (gp.to(dev)[pv, torch.tensor(hv.slot.to_numpy(), device=dev)][:, None]
+                                                     * w[None]).to(dev))
                         z = torch.zeros(fidx.shape[0], tc.cfg.n_feat, device=dev)
-                        c_rest = (z.scatter(1, fidx, gp * st["unsel"]) @ tc.W_enc) * sc
-                        c_all = (z.scatter(1, fidx, gp) @ tc.W_enc) * sc
+                        gpd, fidd = gp.to(dev), fidx.to(dev)
+                        c_rest = (z.scatter(1, fidd, gpd * st["unsel"].to(dev)) @ tc.W_enc) * sc
+                        c_all = (z.scatter(1, fidd, gpd) @ tc.W_enc) * sc
                         layer_ = (parts.lm.layers if s_ == "pre" else parts.ae.layers)[L]
                         with torch.enable_grad():
                             xd = fz_rec0[(s_, L)].detach().clone().requires_grad_(True)
@@ -412,14 +470,14 @@ def main() -> None:
                     del z, c_rest, c_all
 
                     # ---------------- direct edges in the MLP-frozen real model
-                    def frozen_pass(fsuf: bool, adj_out: np.ndarray | None) -> np.ndarray:
+                    def frozen_pass(det: tuple, adj_out: np.ndarray | None) -> np.ndarray:
                         """output row (D) and, if adj_out is given, every target's row; locals freed on return."""
                         dl: dict = {}
                         rec: dict = {}
                         pin = fz.prefix_embs.clone().requires_grad_(True)
                         xin = x_k.clone().requires_grad_(True)
                         with torch.enable_grad():
-                            v = fwd(parts, fz, k, xin, mlp="frozen", fix_suf=fsuf, prefix_in=pin, grad=dl, record=rec)[0]
+                            v = fwd(parts, fz, k, xin, mlp="frozen", det=det, prefix_in=pin, grad=dl, record=rec)[0]
                             lk = list(dl)
                             leaf_list = [dl[kk] for kk in lk] + [pin, xin]
 
@@ -434,15 +492,29 @@ def main() -> None:
 
                             row = contrib(grads_of(fn(v)))
                             if adj_out is not None:
-                                xs = {key: rec[key][0].to(tcs[key[0]][key[1]].W_enc.device) for key in site_st}
+                                xs = {key: rec[key][0] for key in site_st}
                                 for vi, (key, pv, c) in cot.items():
-                                    T = (xs[key] * c).sum() if pv is None else (xs[key][pv] * c).sum()
+                                    xk = xs[key].to(c.device)
+                                    T = (xk * c).sum() if pv is None else (xk[pv.to(c.device)] * c).sum()
                                     adj_out[vi] = contrib(grads_of(T))
                         return row
 
                     adj = np.zeros((n, n))
-                    out_row = {"live": frozen_pass(False, adj), "qkfix": frozen_pass(True, None)}
-                    D, Dq = out_row["live"], out_row["qkfix"]
+                    D = frozen_pass((), adj)
+                    MECH = (("noqk_ae", ("suf_p",)), ("noqk", ("suf_p", "pre_p")), ("frozen", ("suf_p", "pre_p", "rms")))
+                    madj: dict = {}
+                    mD: dict = {}
+                    for mname, det in MECH:
+                        if args.mech or mname == "noqk_ae":
+                            madj[mname] = np.zeros((n, n)) if args.mech else None
+                            mD[mname] = frozen_pass(det, madj[mname])
+                    Dq = mD["noqk_ae"]
+                    mparts: dict = {}
+                    if args.mech:  # telescoping split, exact: live = qk_ae + qk_vlm + size + frozen
+                        mparts = {"qk_ae": (adj - madj["noqk_ae"], D - mD["noqk_ae"]),
+                                  "qk_vlm": (madj["noqk_ae"] - madj["noqk"], mD["noqk_ae"] - mD["noqk"]),
+                                  "size": (madj["noqk"] - madj["frozen"], mD["noqk"] - mD["frozen"]),
+                                  "frozen": (madj["frozen"], mD["frozen"])}
 
                     # ---------------- identity (exact first-order decomposition) and explained part
                     tg_full = D + adj.sum(0)
@@ -513,9 +585,16 @@ def main() -> None:
                             fwd(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(s_), record=rec)
                             key, pv, c = cot[t_]
                             dx = (rec[key][0] - fz_rec0[key][0]).to(c.device)
+                            act_live = float((dx[pv.to(c.device)] * c).sum())
                             edge_checks.append(dict(obs=oi, k=k, target=tname, src_stream=sel.stream[s_],
-                                                    dst_stream=sel.stream[t_], pred=-adj[t_, s_],
-                                                    actual=float((dx[pv] * c).sum())))
+                                                    dst_stream=sel.stream[t_], pred=-adj[t_, s_], actual=act_live))
+                            if args.mech and sel.stream[s_] == "pre" and sel.stream[t_] == "suf":
+                                rec = {}
+                                fwd(parts, fz, k, x_k, mlp="frozen", fix_suf=True, edit=removal_edit(s_), record=rec)
+                                dx = (rec[key][0] - fz_rec0[key][0]).to(c.device)
+                                mech_checks.append(dict(obs=oi, k=k, target=tname, kind="vlm>ae edge",
+                                                        pred=-mparts["qk_ae"][0][t_, s_],
+                                                        actual=act_live - float((dx[pv.to(c.device)] * c).sum())))
                         top_d = feats[np.argsort(-np.abs(D[feats]))][: args.n_check // 2]
                         rnd = rng.choice(np.setdiff1d(feats, top_d), min(args.n_check // 2, len(feats) - len(top_d)),
                                          replace=False)
@@ -523,6 +602,12 @@ def main() -> None:
                             dv = fwd(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(i_))[0] - fz.v[k][0]
                             d_checks.append(dict(obs=oi, k=k, target=tname, stream=sel.stream[i_], pred=-D[i_],
                                                  actual=float(fn(dv))))
+                            if args.mech and sel.stream[i_] == "pre":
+                                dvf = fwd(parts, fz, k, x_k, mlp="frozen", fix_suf=True, edit=removal_edit(i_))[0] \
+                                    - fz.v[k][0]
+                                mech_checks.append(dict(obs=oi, k=k, target=tname, kind="vlm>out",
+                                                        pred=-mparts["qk_ae"][1][i_],
+                                                        actual=float(fn(dv)) - float(fn(dvf))))
 
                         # ---------------- QK: where do top VLM features move action-expert attention
                         qk_info = []
@@ -566,11 +651,33 @@ def main() -> None:
                             n_pos=None if r.kind != "feat" else int(r.n_pos),
                             act=None if r.kind != "feat" else float(r.act), te=float(r.te), d=float(D[i_]),
                             d_qkfix=float(Dq[i_]), te_explained=float(tg_expl[i_]), influence=float(infl[i_]),
-                            kept=bool(keep[i_]), top_pos=top_pos))
+                            kept=bool(keep[i_]), top_pos=top_pos,
+                            d_mech={pn: float(D_[i_]) for pn, (_A, D_) in mparts.items()} or None))
                     edges_out = [dict(src=int(s_), dst=int(t_), w=float(adj[t_, s_]), score=float(escore[t_, s_]))
                                  for t_, s_ in zip(*np.nonzero(ekeep[:n]), strict=True)]
                     edges_out += [dict(src=int(s_), dst="out", w=float(D[s_]), score=float(escore[n, s_]))
                                   for s_ in np.nonzero(ekeep[n])[0]]
+                    mech_sum: dict = {}
+                    if args.mech:
+                        for e in edges_out:
+                            for pn, (A_, D_) in mparts.items():
+                                e[pn] = float(D_[e["src"]] if e["dst"] == "out" else A_[e["dst"], e["src"]])
+                        inm = np.isin(kinds, ["in", "inrest"])
+                        vall = np.isin(kinds, ["feat", "err", "rest"]) & (sel.stream.to_numpy() == "pre")
+                        for sn, sm in (("vlm", vlm_m), ("ae", ae_m), ("in", inm), ("vlmall", vall)):
+                            for dn, dm in (("vlm", vlm_m), ("ae", ae_m), ("out", None)):
+                                live_ = D[sm] if dm is None else adj[np.ix_(dm, sm)]
+                                tot = float(np.abs(live_).sum())
+                                if tot < 1e-12:
+                                    continue
+                                sg = np.sign(live_)
+                                r_ = {"mass": tot, "net": float(live_.sum())}
+                                for pn, (A_, D_) in mparts.items():
+                                    part = D_[sm] if dm is None else A_[np.ix_(dm, sm)]
+                                    r_[pn] = float((part * sg).sum() / tot)
+                                    r_["abs_" + pn] = float(np.abs(part).sum() / tot)
+                                    r_["net_" + pn] = float(part.sum())  # signed sum: do the parts cancel?
+                                mech_sum[f"{sn}>{dn}"] = r_
                     qk_share = float(np.abs(D[vlm_m] - Dq[vlm_m]).sum() / max(np.abs(D[vlm_m]).sum(), 1e-12))
                     ft = allf.te.abs()
                     info = dict(
@@ -592,7 +699,11 @@ def main() -> None:
                         group_te_ae=float(grp[grp.stream == "suf"].te.abs().sum()),
                         err_te_vlm=float(np.abs(te_real[(kinds == "err") & (sel.stream.to_numpy() == "pre")]).sum()),
                         err_te_ae=float(np.abs(te_real[(kinds == "err") & (sel.stream.to_numpy() == "suf")]).sum()),
-                        in_te_sum=float(ite[vin].sum()), x_te=xte, te_formula_check=te_chk_err, wall_s=time.time() - tt)
+                        in_te_sum=float(ite[vin].sum()), x_te=xte, te_formula_check=te_chk_err, wall_s=time.time() - tt,
+                        mech=mech_sum or None,
+                        mech_split_err=float(max(np.abs(sum(A_ for A_, _D in mparts.values()) - adj).max(),
+                                                 np.abs(sum(D_ for _A, D_ in mparts.values()) - D).max()))
+                        if mparts else None)
                     (out / "graphs" / f"o{oi}_k{k}_{tname}.json").write_text(json.dumps(
                         dict(info=info, nodes=node_out, edges=edges_out, qk=qk_info), indent=0))
                     summary.append({kk: (json.dumps(vv) if isinstance(vv, dict) else vv) for kk, vv in info.items()})
@@ -604,12 +715,17 @@ def main() -> None:
                         f"{info['explained_ae']:.2f}; kept feats {info['n_kept']} (VLM {info['n_kept_vlm']}); "
                         f"feat edge mass {json.dumps({kk: round(vv, 2) for kk, vv in compl.items()})}; VLM direct QK "
                         f"{qk_share:.2f} ({time.time() - tt:.0f}s, peak "
-                        f"{torch.cuda.max_memory_allocated(0) / 2**30:.1f}/{torch.cuda.max_memory_allocated(1) / 2**30:.1f} GiB)")
+                        f"{torch.cuda.max_memory_allocated(0) / 2**30:.1f}/"
+                        f"{0 if single else torch.cuda.max_memory_allocated(1) / 2**30:.1f} GiB)"
+                        + (" mech " + json.dumps({kk: round(vv["qk_ae"], 2) for kk, vv in mech_sum.items()})
+                           if mech_sum else ""))
 
         pd.DataFrame(summary).to_csv(out / "summary.csv", index=False)
         ec, dc = pd.DataFrame(edge_checks), pd.DataFrame(d_checks)
         ec.to_csv(out / "edge_checks.csv", index=False)
         dc.to_csv(out / "output_checks.csv", index=False)
+        if mech_checks:
+            pd.DataFrame(mech_checks).to_csv(out / "mech_checks.csv", index=False)
 
         def chk(df: Any, by: list) -> Any:
             return df.groupby(by).apply(lambda g: pd.Series(dict(
@@ -619,6 +735,9 @@ def main() -> None:
 
         log("edge checks (MLP-frozen real model removal)\n" + chk(ec, ["src_stream", "dst_stream"]).round(3).to_string())
         log("direct-to-output checks\n" + chk(dc, ["stream"]).round(3).to_string())
+        if mech_checks:
+            log("QK (action-expert attention) part vs removal live − removal with AE attention fixed\n"
+                + chk(pd.DataFrame(mech_checks), ["kind"]).round(3).to_string())
     (out / "run.json").write_text(json.dumps(dict(args=vars(args), wall_s=time.time() - t0,
                                                   model={k: str(v) for k, v in m.items()}), indent=1, default=str))
 

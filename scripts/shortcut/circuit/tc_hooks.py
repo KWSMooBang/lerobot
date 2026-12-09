@@ -115,7 +115,10 @@ def _region_masks(st: dict[str, Any], tok_ids: dict[str, Any], lp: int, dev: Any
     return out
 
 
-def attach_edit(policy: Any, spec: dict[str, Any], device: str | None = None) -> dict[str, Any]:
+def attach_edit(policy: Any, spec: dict[str, Any], device: str | None = None,
+                handles_out: list | None = None) -> dict[str, Any]:
+    """Register the edit hooks. handles_out (optional) receives the hook handles and, last, a callable that
+    restores model.embed_prefix — so a caller can remove the edit again (T073 open-loop bundle tests)."""
     import atexit
     import json
     import os
@@ -202,6 +205,9 @@ def attach_edit(policy: Any, spec: dict[str, Any], device: str | None = None) ->
             return y.to(out.dtype)
 
         handles.append(layers[s][L].mlp.register_forward_hook(hook))
+    if handles_out is not None:
+        handles_out.extend(handles)
+        handles_out.append(lambda: setattr(model, "embed_prefix", orig_embed))
     if log := os.environ.get("SC_FEAT_EDIT_LOG"):
         def dump() -> None:
             Path(log).write_text(json.dumps({"spec": spec, "stats": {str(k): dict(v) for k, v in stats.items()}},
