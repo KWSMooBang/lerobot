@@ -72,6 +72,66 @@ def text_regions(tokens: Any, masks: Any) -> Any:
     return torch.from_numpy(r)
 
 
+def listen_tools(policy: Any) -> tuple[Any, Any, Any]:
+    """(prefix, sample, hybrid) for a loaded π0.5 policy (also used by phase12_fail.py).
+
+    prefix(ob) -> (pad, [(k, v, sliding_window) per VLM layer], tokens, masks): the VLM cache the action expert reads.
+    sample(pad, layers, noise) -> (b, 50, 7) normalised actions from that cache (equals predict_action_chunk).
+    hybrid(A, B, spec) -> (pad, layers): A's cache with B's keys/values at spec = (layers or None, (p0, p1)).
+    """
+    import torch
+    from transformers.cache_utils import DynamicCache
+
+    from lerobot.policies.common.flow_matching import euler_integrate
+    from lerobot.policies.common.vla_utils import make_att_2d_masks
+    from lerobot.utils.constants import OBS_LANGUAGE_ATTENTION_MASK, OBS_LANGUAGE_TOKENS
+
+    model = policy.model
+    lm = model.paligemma_with_expert.paligemma.model.language_model
+
+    def prefix(ob: dict) -> tuple[Any, Any, Any, Any]:
+        images, img_masks = policy._preprocess_images(ob)
+        states, state_masks = policy._prepare_memory_states(ob)
+        tokens, masks = ob[OBS_LANGUAGE_TOKENS], ob[OBS_LANGUAGE_ATTENTION_MASK]
+        embs, pad, att = model.embed_prefix(images, img_masks, tokens, masks, states, state_masks)
+        m4 = model._prepare_attention_masks_4d(
+            make_att_2d_masks(pad, att), dtype=embs.dtype if model.use_typed_attention_masks else None)
+        lm.config._attn_implementation = "eager"
+        _, cache = model.paligemma_with_expert.forward(attention_mask=m4, position_ids=torch.cumsum(pad, 1) - 1,
+                                                       past_key_values=None, inputs_embeds=[embs, None],
+                                                       use_cache=True)
+        return pad, [(k, v, sw) for k, v, sw in cache], tokens, masks
+
+    def sample(pad: Any, layers: list, noise: Any) -> Any:
+        cache = DynamicCache(tuple(layers))
+        a = euler_integrate(lambda x, t: model.denoise_step(prefix_pad_masks=pad, past_key_values=cache, x_t=x,
+                                                            timestep=t),
+                            noise, model.config.num_inference_steps,
+                            precompute_times=model.precompute_denoise_times)
+        return a[:, :, :7].float()
+
+    def hybrid(A: tuple, B: tuple, spec: tuple) -> tuple[Any, list]:
+        lays, (p0, p1) = spec
+        padA, cA = A[0], A[1]
+        padB, cB = B[0], B[1]
+        n = padA.shape[1]
+        sel = torch.zeros(n, dtype=torch.bool, device=padA.device)
+        sel[p0 : min(p1, n)] = True
+        out_l = []
+        for L, ((kA, vA, sw), (kB, vB, _)) in enumerate(zip(cA, cB)):
+            if lays is None or L in lays:
+                mm = sel[None, None, :, None]
+                out_l.append((torch.where(mm, kB, kA), torch.where(mm, vB, vA), sw))
+            else:
+                out_l.append((kA, vA, sw))
+        # the text padding mask (and with it the action tokens' positions) follows whoever supplies the text
+        text_from_B = p1 > TXT0 and lays is None
+        pad = torch.where(sel[None], padB, padA) if text_from_B else padA
+        return pad, out_l
+
+    return prefix, sample, hybrid
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -95,12 +155,8 @@ def main() -> None:
     from collect import dataset_source, episode_table, gpu_lock, resolve_model
     from common import load_policy
     from torch.utils.data import DataLoader, Subset
-    from transformers.cache_utils import DynamicCache
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
-    from lerobot.policies.common.flow_matching import euler_integrate
-    from lerobot.policies.common.vla_utils import make_att_2d_masks
-    from lerobot.utils.constants import OBS_LANGUAGE_ATTENTION_MASK, OBS_LANGUAGE_TOKENS
 
     def log(msg: str) -> None:
         print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
@@ -160,45 +216,7 @@ def main() -> None:
 
         hs = [ex_layers[L].self_attn.register_forward_hook(att_hook(L)) for L in range(n_ex)]
 
-        def prefix(ob: dict) -> tuple[Any, Any, Any, Any]:
-            images, img_masks = policy._preprocess_images(ob)
-            states, state_masks = policy._prepare_memory_states(ob)
-            tokens, masks = ob[OBS_LANGUAGE_TOKENS], ob[OBS_LANGUAGE_ATTENTION_MASK]
-            embs, pad, att = model.embed_prefix(images, img_masks, tokens, masks, states, state_masks)
-            m4 = model._prepare_attention_masks_4d(
-                make_att_2d_masks(pad, att), dtype=embs.dtype if model.use_typed_attention_masks else None)
-            lm.config._attn_implementation = "eager"
-            _, cache = model.paligemma_with_expert.forward(attention_mask=m4, position_ids=torch.cumsum(pad, 1) - 1,
-                                                           past_key_values=None, inputs_embeds=[embs, None],
-                                                           use_cache=True)
-            return pad, [(k, v, sw) for k, v, sw in cache], tokens, masks
-
-        def sample(pad: Any, layers: list, noise: Any) -> Any:
-            cache = DynamicCache(tuple(layers))
-            a = euler_integrate(lambda x, t: model.denoise_step(prefix_pad_masks=pad, past_key_values=cache, x_t=x,
-                                                                timestep=t),
-                                noise, model.config.num_inference_steps,
-                                precompute_times=model.precompute_denoise_times)
-            return a[:, :, :7].float()
-
-        def hybrid(A: tuple, B: tuple, spec: tuple) -> tuple[Any, list]:
-            lays, (p0, p1) = spec
-            padA, cA = A[0], A[1]
-            padB, cB = B[0], B[1]
-            n = padA.shape[1]
-            sel = torch.zeros(n, dtype=torch.bool, device=padA.device)
-            sel[p0 : min(p1, n)] = True
-            out_l = []
-            for L, ((kA, vA, sw), (kB, vB, _)) in enumerate(zip(cA, cB)):
-                if lays is None or L in lays:
-                    mm = sel[None, None, :, None]
-                    out_l.append((torch.where(mm, kB, kA), torch.where(mm, vB, vA), sw))
-                else:
-                    out_l.append((kA, vA, sw))
-            # the text padding mask (and with it the action tokens' positions) follows whoever supplies the text
-            text_from_B = p1 > TXT0 and lays is None
-            pad = torch.where(sel[None], padB, padA) if text_from_B else padA
-            return pad, out_l
+        prefix, sample, hybrid = listen_tools(policy)
 
         rows = []
         ok_all = []

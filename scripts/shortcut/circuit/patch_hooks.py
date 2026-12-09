@@ -17,6 +17,12 @@ chosen activations are replaced by the source run's:
   their target values (T057).
 - attn (T056): the output of VLM self-attention L (after o_proj, what is added to the residual) at a
   token region.
+Source prompt (T072): instead of "swap" (single-token word swaps, equal length), "source_map":
+{"<instruction given to the policy>": "<source instruction>"} builds the source from a whole other instruction
+(any length; the source prefix runs with its own padding mask and positions). Only image regions (img / cam1 /
+cam2) can then be patched. kv "coef": c patches tgt + c·(src − tgt) instead of replacing (c = 1); c < 0 pushes
+the keys/values further from the source, e.g. c = 1 − α amplifies the given instruction's difference from the
+source α times.
 Regions: word (positions whose token differs), text_other (other valid text tokens, <bos> included), text, img
 (image tokens), cam1 / cam2 (agentview / wrist image tokens, 256 each), all.
 
@@ -73,7 +79,9 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     lm = pwe.paligemma.model.language_model
     tk = load_tokenizer()
     swaps = []
-    for a, b in spec["swap"]:
+    src_map = dict(spec.get("source_map", {}))
+    assert bool(src_map) != bool(spec.get("swap")), "give either swap or source_map"
+    for a, b in spec.get("swap", []):
         ia, ib = tk.encode(a, add_special_tokens=False), tk.encode(b, add_special_tokens=False)
         assert len(ia) == len(ib) == 1, f"swap words must be single tokens: {a!r} {ia}, {b!r} {ib}"
         swaps.append((ia[0], ib[0]))
@@ -83,12 +91,41 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     attn = [dict(m) for m in spec.get("attn", [])]
     for r in resid + kv + mlp + attn:
         assert r["region"] in REGIONS, r
+        if src_map:
+            assert r["region"] in ("img", "cam1", "cam2"), "source_map: text lengths differ, patch image regions only"
+    from lerobot.policies.common.vla_utils import make_att_2d_masks
     assert len({m["layer"] for m in mlp}) == len(mlp), "one mlp patch per layer"
     st: dict[str, Any] = {}
     stats: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     orig_embed, orig_fwd = model.embed_prefix, pwe.forward
 
+    def source_prompt(tokens: Any, masks: Any) -> tuple[Any, Any]:
+        src_tokens = torch.full_like(tokens, tk.pad_token_id)
+        src_masks = torch.zeros_like(masks)
+        for i in range(tokens.shape[0]):
+            ids = tokens[i][masks[i].bool()].tolist()
+            text = tk.decode(ids[1:])  # without <bos>
+            assert tk.encode(text, add_special_tokens=True) == ids, "prompt does not round-trip through the tokenizer"
+            hits = [t for t in src_map if f"Task: {t}," in text]
+            assert len(hits) == 1, f"no (or several) source_map instruction in {text!r}"
+            new = tk.encode(text.replace(f"Task: {hits[0]},", f"Task: {src_map[hits[0]]},", 1), add_special_tokens=True)
+            assert len(new) <= tokens.shape[1], "source prompt too long"
+            src_tokens[i, : len(new)] = torch.tensor(new, device=tokens.device)
+            src_masks[i, : len(new)] = 1
+        stats["source"]["calls"] += 1
+        return src_tokens, src_masks
+
     def embed_wrapped(images: Any, img_masks: Any, tokens: Any, masks: Any, *a: Any, **kw: Any) -> Any:
+        if src_map:
+            src_tokens, src_masks = source_prompt(tokens, masks)
+            o = orig_embed(images, img_masks, tokens, masks, *a, **kw)
+            se, spad, satt = orig_embed(images, img_masks, src_tokens, src_masks, *a, **kw)[:3]
+            st["src_embs"] = se
+            m4 = model._prepare_attention_masks_4d(
+                make_att_2d_masks(spad, satt), dtype=se.dtype if model.use_typed_attention_masks else None)
+            st["src_kw"] = {"attention_mask": m4, "position_ids": torch.cumsum(spad, dim=1) - 1}
+            st["regions"] = _regions(tokens, tokens, masks, o[1])
+            return o
         src_tokens = tokens.clone()
         n_swapped = 0
         for ia, ib in swaps:
@@ -146,7 +183,7 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         if emb is None or emb[1] is not None or emb[0] is None:  # not the prefix pass
             return orig_fwd(*a, **kw)
         mode["m"] = "record"
-        _, src_cache = orig_fwd(*a, **{**kw, "inputs_embeds": [st["src_embs"], None]})
+        _, src_cache = orig_fwd(*a, **{**kw, "inputs_embeds": [st["src_embs"], None], **st.get("src_kw", {})})
         mode["m"] = "patch"
         out, cache = orig_fwd(*a, **kw)
         mode["m"] = None
@@ -168,11 +205,17 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 if not k.get("apply", True):
                     continue
                 part = k.get("part", "kv")  # "k" / "v": keys only (where to read) / values only (what is read)
+                c = float(k.get("coef", 1.0))
+
+                def mix(src: Any, tgt: Any, c: float = c) -> Any:
+                    return src if c == 1.0 else (tgt.float() + c * (src.float() - tgt.float())).to(tgt.dtype)
+
                 if part in ("k", "kv"):
-                    lay.keys = torch.where(m, slay.keys, lay.keys)
+                    lay.keys = torch.where(m, mix(slay.keys, lay.keys), lay.keys)
                 if part in ("v", "kv"):
-                    new_v = slay.values
+                    new_v = mix(slay.values, lay.values)
                     if "proj" in k or "proj_random" in k:
+                        assert c == 1.0, "coef with proj is not supported"
                         U = _basis(k, L, lay.values.shape[-1]).to(lay.values.device)
                         dv = slay.values.float() - lay.values.float()
                         new_v = (lay.values.float() + (dv @ U) @ U.T).to(lay.values.dtype)
