@@ -80,7 +80,7 @@ class Collector:
 
     def run(self, loader: Any) -> dict[int, dict[str, Any]]:
         torch = self.torch
-        buf: dict[int, dict[str, list]] = {L: {"x": [], "y": [], "g": [], "t": []} for L in self.layers}
+        buf: dict[int, dict[str, list]] = {L: {"x": [], "y": [], "g": [], "t": [], "p": []} for L in self.layers}
         st = self.st
         orig_embed = self.model.embed_prefix
         n_steps = self.model.config.num_inference_steps
@@ -99,6 +99,7 @@ class Collector:
                 buf[L]["x"].append(inp[0][pad].to(torch.bfloat16).cpu())
                 buf[L]["y"].append(out[pad].to(torch.bfloat16).cpu())
                 buf[L]["g"].append(torch.clamp(pos // 256, max=3)[pad].to(torch.int8).cpu())
+                buf[L]["p"].append(pos[pad].to(torch.int16).cpu())
                 if L == deepest:
                     raise StopPrefix
 
@@ -147,6 +148,11 @@ def main() -> None:
     ap.add_argument("--eval-every", type=int, default=10)
     ap.add_argument("--max-frames", type=int, default=0, help="debug: cap the training frames")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--center-pos", action="store_true",
+                    help="pg only: subtract per-prefix-position means of MLP input and output (T059)")
+    ap.add_argument("--variants", default="",
+                    help="T070: several transcoders per layer from one collection pass, 'name:opt,opt;name:…' with "
+                         "opts skip | x2 | x4 (dictionary size); each goes to <out>/<name>/<layer>")
     ap.add_argument("--out-root", default=os.environ.get("SC_OUT_ROOT", "/outputs/VLA-shortcut-exps"))
     ap.add_argument("--data", default="libero", choices=["libero", "droid"])
     ap.add_argument("--droid-train", default="0-19999", help="droid: training episode range a-b")
@@ -266,7 +272,12 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
     claims.mkdir(exist_ok=True)
     for fam, layers in parse_groups(args.groups):
         names = [f"{fam}{L:02d}" for L in layers]
-        if all((out / n / "tc.pt").exists() for n in names):
+        variants = [(v.split(":")[0], [o for o in v.split(":")[1].split(",") if o]) for v in args.variants.split(";")
+                    if v] or [("", [])]
+        units = [(L, n, vn, opts) for L, n in zip(layers, names, strict=True) for vn, opts in variants]
+        udir = {(L, vn): (out / vn / n if vn else out / n) for L, n, vn, _ in units}
+        uname = {(L, vn): (f"{vn}_{n}" if vn else n) for L, n, vn, _ in units}
+        if all((udir[(L, vn)] / "tc.pt").exists() for L, _, vn, _ in units):
             log(f"group {names}: done, skip")
             continue
         # shared work queue between GPU processes: a group belongs to the first GPU that claims it
@@ -286,35 +297,42 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
         ev = col.run(loader(eval_frames))
         ev_var = {L: ev[L]["y"].float().var(0).sum() for L in layers}
         d_model = ev[layers[0]]["x"].shape[1]
-        tcs: dict[int, Any] = {}
-        opts: dict[int, Any] = {}
+        tcs: dict[tuple, Any] = {}
+        opts: dict[tuple, Any] = {}
         start = 0
-        for L, n in zip(layers, names, strict=True):
-            cfg = TCConfig(d_model, d_model, args.expansion * d_model, args.k, film=(fam == "ae"))
-            tcs[L] = Transcoder(cfg, seed=args.seed).cuda()
-            opts[L] = torch.optim.Adam(tcs[L].parameters(), lr=args.lr)
-            ck = out / n / "ckpt.pt"
+        for L, _n, vn, vo in units:
+            n_pos = 1024 if (args.center_pos and fam == "pg") else 0
+            mult = 4 if "x4" in vo else (2 if "x2" in vo else 1)
+            cfg = TCConfig(d_model, d_model, args.expansion * d_model * mult, args.k, film=(fam == "ae"), n_pos=n_pos,
+                           skip="skip" in vo)
+            u = (L, vn)
+            tcs[u] = Transcoder(cfg, seed=args.seed).cuda()
+            opts[u] = torch.optim.Adam(tcs[u].parameters(), lr=args.lr)
+            ck = udir[u] / "ckpt.pt"
             if ck.exists():
                 s = torch.load(ck, map_location="cuda")
-                tcs[L].load_state_dict(s["tc"])
-                opts[L].load_state_dict(s["opt"])
+                tcs[u].load_state_dict(s["tc"])
+                opts[u].load_state_dict(s["opt"])
                 start = s["chunks_done"]
         log(f"group {names}: {n_chunks} chunks of {chunk} frames, resume at chunk {start}")
-        steps_done = {L: 0 for L in layers}
+        steps_done = {u: 0 for u in tcs}
         for c in range(start, n_chunks):
             t0 = time.time()
+            torch.cuda.reset_peak_memory_stats()
             idx = train_frames[c * chunk : (c + 1) * chunk]
             data = col.run(loader(idx))
             t_col = time.time() - t0
             prog = c / n_chunks
             row: dict[str, Any] = dict(chunk=c, frames=len(idx), sec_collect=t_col)
-            for L, n in zip(layers, names, strict=True):
-                tc, opt, d = tcs[L], opts[L], data[L]
+            for L, _n, vn, _vo in units:
+                u, n = (L, vn), uname[(L, vn)]
+                tc, opt, d = tcs[u], opts[u], data[L]
                 if c == 0:
                     sub = torch.randperm(d["x"].shape[0])[:200_000]
-                    tc.init_stats(d["x"][sub].cuda(), d["y"][sub].cuda())
+                    tc.init_stats(d["x"][sub].cuda(), d["y"][sub].cuda(), d["p"][sub].cuda() if "p" in d else None)
                 x, y = d["x"].pin_memory(), d["y"].pin_memory()
                 tt = d["t"] if "t" in d else None
+                pp = d["p"] if (tc.cfg.n_pos and "p" in d) else None
                 perm = torch.randperm(x.shape[0])
                 nb = x.shape[0] // args.bs
                 acc = []
@@ -326,35 +344,42 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
                         pg_["lr"] = lr
                     ii = perm[b * args.bs : (b + 1) * args.bs]
                     loss, mm = tc.loss(x[ii].cuda(non_blocking=True), y[ii].cuda(non_blocking=True),
-                                       None if tt is None else tt[ii].cuda(non_blocking=True))
+                                       None if tt is None else tt[ii].cuda(non_blocking=True),
+                                       None if pp is None else pp[ii].cuda(non_blocking=True))
                     opt.zero_grad(set_to_none=True)
                     loss.backward()
                     opt.step()
                     acc.append(mm["nmse"])
-                steps_done[L] += nb
+                steps_done[u] += nb
                 row[f"{n}_train_nmse"] = float(np.mean(acc))
                 row[f"{n}_dead"] = mm["dead_frac"]
                 row["lr"] = lr
                 if (c + 1) % args.eval_every == 0 or c + 1 == n_chunks:
-                    e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"))
+                    e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"), bs=2048, pos=ev[L].get("p") if tc.cfg.n_pos else None)
                     row[f"{n}_eval_nmse"] = float(e["se"].mean() / ev_var[L])
                 if (c + 1) % args.ckpt_every == 0 and c + 1 < n_chunks:
-                    (out / n).mkdir(parents=True, exist_ok=True)
-                    tmp = out / n / "ckpt.pt.tmp"
+                    udir[u].mkdir(parents=True, exist_ok=True)
+                    tmp = udir[u] / "ckpt.pt.tmp"
                     torch.save({"tc": tc.state_dict(), "opt": opt.state_dict(), "chunks_done": c + 1}, tmp)
-                    tmp.replace(out / n / "ckpt.pt")
+                    tmp.replace(udir[u] / "ckpt.pt")
             del data
             row["sec"] = time.time() - t0
+            row["max_mem_gb"] = torch.cuda.max_memory_allocated() / 1e9
             with open(out / f"log_{fam}_{'-'.join(map(str, layers))}.jsonl", "a") as f:
                 f.write(json.dumps(row) + "\n")
             log(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()}))
-        for L, n in zip(layers, names, strict=True):
-            tc = tcs[L]
-            e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"))
-            res: dict[str, Any] = dict(layer=n, eval_nmse=float(e["se"].mean() / ev_var[L]),
+        for L, n0, vn, _vo in units:
+            u, n = (L, vn), uname[(L, vn)]
+            tc = tcs[u]
+            e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"), bs=2048, pos=ev[L].get("p") if tc.cfg.n_pos else None)
+            res: dict[str, Any] = dict(layer=n0, variant=vn, eval_nmse=float(e["se"].mean() / ev_var[L]),
                                        l0=float(e["l0"].float().mean()), dead_frac=float(
                                            (tc.since_fired > tc.cfg.dead_tokens).float().mean()),
                                        n_train_frames=len(train_frames))
+            if "se_pos" in e:  # the per-position mean alone (given for free when centred)
+                res["eval_nmse_pos_mean_only"] = float(e["se_pos"].mean() / ev_var[L])
+            if "skip2" in e:  # size of the skip connection's output relative to Var(y)
+                res["eval_skip_norm2_over_var"] = float(e["skip2"].mean() / ev_var[L])
             if fam == "pg":
                 gg = ev[L]["g"].long()
                 res["eval_nmse_by_group"] = {GROUP_NAMES[g]: float(e["se"][gg == g].mean() / ev_var[L])
@@ -363,8 +388,8 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
                 tv = ev[L]["t"]
                 res["eval_nmse_by_t"] = {f"{v:.1f}": float(e["se"][tv == v].mean() / ev_var[L])
                                          for v in sorted(set(tv.tolist()))}
-            tc.save(out / n, {"result": res})
-            (out / n / "ckpt.pt").unlink(missing_ok=True)
+            tc.save(udir[u], {"result": res})
+            (udir[u] / "ckpt.pt").unlink(missing_ok=True)
             log(f"{n} final {json.dumps(res)}")
         del tcs, opts, ev
         torch.cuda.empty_cache()

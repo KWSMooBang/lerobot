@@ -1,0 +1,357 @@
+"""Closed-loop activation patching between two instructions of equal token length (phase 6, T056).
+
+At every policy call the prefix is run twice: once with a *source* instruction (the target tokens with some words
+swapped, e.g. " stove" -> " plate"; same images and state) and once with the real (*target*) instruction, where
+chosen activations are replaced by the source run's:
+- resid: the residual stream entering VLM layer L (0 = embeddings) at a token region;
+- kv: the prefix keys/values that action-expert layers read (the VLM cache of those layers) at a token region
+  ("part": "k" or "v" = keys or values only). Value-subspace options (T058): "record": <npz path> accumulates, per
+  layer, the second moment of the value difference Δv = v_src − v_tgt over the region positions (written at exit);
+  "apply": false records without patching; "proj": <npz with U{L} (d × k_max)>, "k": k patches values with only
+  the projection of Δv on the first k columns (v_tgt + Δv U Uᵀ); "proj_random": seed uses a random orthonormal
+  k-dim basis instead.
+- mlp: the output of VLM MLP L at a token region, either whole ("mode": "out", T056) or only the N
+  transcoder features whose source-target activation difference, summed over the region, is largest
+  ("mode": "feat", "top": N; "pick": "random" = N random features among those that differ, seeded per call).
+  y += sum_f (a_src[f] - a_tgt[f]) W_dec[f] over the chosen f; the transcoder error and the other features keep
+  their target values (T057).
+- attn (T056): the output of VLM self-attention L (after o_proj, what is added to the residual) at a
+  token region.
+Source prompt (T072): instead of "swap" (single-token word swaps, equal length), "source_map":
+{"<instruction given to the policy>": "<source instruction>"} builds the source from a whole other instruction
+(any length; the source prefix runs with its own padding mask and positions). Only image regions (img / cam1 /
+cam2) can then be patched. kv "coef": c patches tgt + c·(src − tgt) instead of replacing (c = 1); c < 0 pushes
+the keys/values further from the source, e.g. c = 1 − α amplifies the given instruction's difference from the
+source α times.
+Regions: word (positions whose token differs), text_other (other valid text tokens, <bos> included), text, img
+(image tokens), cam1 / cam2 (agentview / wrist image tokens, 256 each), all.
+
+SC_PATCH='<json>' (or a path):
+    {"swap": [[" stove", " plate"]],
+     "resid": [{"layer": 8, "region": "img"}],
+     "kv": [{"layers": [14, 15, 16, 17], "region": "text"}],
+     "mlp": [{"layer": 12, "region": "text", "mode": "feat", "top": 10}], "tc_root": "<transcoder dir>",
+     "attn": [{"layer": 10, "region": "img"}]}
+`common.load_policy` attaches it. SC_PATCH_LOG=<path> writes per-patch size statistics at exit.
+"""
+
+from __future__ import annotations
+
+import atexit
+import json
+import os
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import torch
+
+REGIONS = ("word", "text_other", "text", "img", "cam1", "cam2", "all")
+N_IMG_TOK = 256  # SigLIP tokens per camera (224 px, patch 14)
+TC_ROOT = "/outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase1/full"
+_ACTIVE: dict[int, dict[str, Any]] = {}
+
+
+def _regions(tokens: Any, src_tokens: Any, lmask: Any, pad: Any) -> dict[str, Any]:
+    b, lt = tokens.shape
+    lp = pad.shape[1]
+    off = lp - lt
+    pad = pad.bool()
+    word = torch.zeros(b, lp, dtype=torch.bool, device=pad.device)
+    word[:, off:] = (tokens != src_tokens) & lmask.bool()
+    text = torch.zeros_like(word)
+    text[:, off:] = lmask.bool()
+    img = pad.clone()
+    img[:, off:] = False
+    cam1, cam2 = img.clone(), img.clone()
+    cam1[:, N_IMG_TOK:] = False
+    cam2[:, :N_IMG_TOK] = False
+    cam2[:, 2 * N_IMG_TOK:] = False
+    return {"word": word, "text_other": text & ~word, "text": text, "img": img, "cam1": cam1, "cam2": cam2,
+            "all": pad}
+
+
+def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
+    from common import load_tokenizer
+
+    model = policy.model
+    pwe = model.paligemma_with_expert
+    lm = pwe.paligemma.model.language_model
+    tk = load_tokenizer()
+    swaps = []
+    src_map = dict(spec.get("source_map", {}))
+    assert bool(src_map) != bool(spec.get("swap")), "give either swap or source_map"
+    for a, b in spec.get("swap", []):
+        ia, ib = tk.encode(a, add_special_tokens=False), tk.encode(b, add_special_tokens=False)
+        assert len(ia) == len(ib) == 1, f"swap words must be single tokens: {a!r} {ia}, {b!r} {ib}"
+        swaps.append((ia[0], ib[0]))
+    resid = [dict(r) for r in spec.get("resid", [])]
+    kv = [dict(k) for k in spec.get("kv", [])]
+    mlp = [dict(m) for m in spec.get("mlp", [])]
+    attn = [dict(m) for m in spec.get("attn", [])]
+    for r in resid + kv + mlp + attn:
+        assert r["region"] in REGIONS, r
+        if src_map:
+            assert r["region"] in ("img", "cam1", "cam2"), "source_map: text lengths differ, patch image regions only"
+    from lerobot.policies.common.vla_utils import make_att_2d_masks
+    assert len({m["layer"] for m in mlp}) == len(mlp), "one mlp patch per layer"
+    st: dict[str, Any] = {}
+    stats: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    orig_embed, orig_fwd = model.embed_prefix, pwe.forward
+
+    def source_prompt(tokens: Any, masks: Any) -> tuple[Any, Any]:
+        src_tokens = torch.full_like(tokens, tk.pad_token_id)
+        src_masks = torch.zeros_like(masks)
+        for i in range(tokens.shape[0]):
+            ids = tokens[i][masks[i].bool()].tolist()
+            text = tk.decode(ids[1:])  # without <bos>
+            assert tk.encode(text, add_special_tokens=True) == ids, "prompt does not round-trip through the tokenizer"
+            hits = [t for t in src_map if f"Task: {t}," in text]
+            assert len(hits) == 1, f"no (or several) source_map instruction in {text!r}"
+            new = tk.encode(text.replace(f"Task: {hits[0]},", f"Task: {src_map[hits[0]]},", 1), add_special_tokens=True)
+            assert len(new) <= tokens.shape[1], "source prompt too long"
+            src_tokens[i, : len(new)] = torch.tensor(new, device=tokens.device)
+            src_masks[i, : len(new)] = 1
+        stats["source"]["calls"] += 1
+        return src_tokens, src_masks
+
+    def embed_wrapped(images: Any, img_masks: Any, tokens: Any, masks: Any, *a: Any, **kw: Any) -> Any:
+        if src_map:
+            src_tokens, src_masks = source_prompt(tokens, masks)
+            o = orig_embed(images, img_masks, tokens, masks, *a, **kw)
+            se, spad, satt = orig_embed(images, img_masks, src_tokens, src_masks, *a, **kw)[:3]
+            st["src_embs"] = se
+            m4 = model._prepare_attention_masks_4d(
+                make_att_2d_masks(spad, satt), dtype=se.dtype if model.use_typed_attention_masks else None)
+            st["src_kw"] = {"attention_mask": m4, "position_ids": torch.cumsum(spad, dim=1) - 1}
+            st["regions"] = _regions(tokens, tokens, masks, o[1])
+            return o
+        src_tokens = tokens.clone()
+        n_swapped = 0
+        for ia, ib in swaps:
+            hit = (tokens == ia) & masks.bool()
+            n_swapped += int(hit.sum())
+            src_tokens[hit] = ib
+        assert n_swapped > 0, "no swap word found in the instruction"
+        o = orig_embed(images, img_masks, tokens, masks, *a, **kw)
+        st["src_embs"] = orig_embed(images, img_masks, src_tokens, masks, *a, **kw)[0]
+        st["regions"] = _regions(tokens, src_tokens, masks, o[1])
+        stats["swap"]["calls"] += 1
+        stats["swap"]["n_swapped"] += n_swapped
+        return o
+
+    def layer_input(args: tuple, kwargs: dict) -> Any:
+        return kwargs["hidden_states"] if "hidden_states" in kwargs else args[0]
+
+    def set_layer_input(args: tuple, kwargs: dict, h: Any) -> tuple:
+        if "hidden_states" in kwargs:
+            return args, {**kwargs, "hidden_states": h}
+        return (h, *args[1:]), kwargs
+
+    rec: dict[int, Any] = {}
+    mode = {"m": None}
+    resid_layers = sorted({r["layer"] for r in resid})
+
+    def pre_hook(L: int) -> Any:
+        def hook(_m: Any, args: tuple, kwargs: dict) -> Any:
+            if mode["m"] == "record":
+                rec[L] = layer_input(args, kwargs).detach().clone()
+                return None
+            if mode["m"] == "patch":
+                h = layer_input(args, kwargs)
+                for r in resid:
+                    if r["layer"] != L:
+                        continue
+                    m = st["regions"][r["region"]][..., None]
+                    s = stats[f"resid L{L} {r['region']}"]
+                    s["calls"] += 1
+                    s["diff_norm"] += float(((rec[L] - h).float().norm(dim=-1) * m[..., 0]).sum())
+                    s["n_pos"] += float(m.sum())
+                    h = torch.where(m, rec[L].to(h.dtype), h)
+                return set_layer_input(args, kwargs, h)
+            return None
+
+        return hook
+
+    handles = [lm.layers[L].register_forward_pre_hook(pre_hook(L), with_kwargs=True) for L in resid_layers
+               if L < len(lm.layers)]
+    handles += [lm.layers[m["layer"]].mlp.register_forward_hook(_mlp_hook(m, spec, mode, st, stats)) for m in mlp]
+    handles += [lm.layers[m["layer"]].self_attn.register_forward_hook(_attn_hook(m, mode, st, stats)) for m in attn]
+
+    def fwd_wrapped(*a: Any, **kw: Any) -> Any:
+        emb = kw.get("inputs_embeds")
+        if emb is None or emb[1] is not None or emb[0] is None:  # not the prefix pass
+            return orig_fwd(*a, **kw)
+        mode["m"] = "record"
+        _, src_cache = orig_fwd(*a, **{**kw, "inputs_embeds": [st["src_embs"], None], **st.get("src_kw", {})})
+        mode["m"] = "patch"
+        out, cache = orig_fwd(*a, **kw)
+        mode["m"] = None
+        for k in kv:
+            m = st["regions"][k["region"]][:, None, :, None]  # (B, 1, Lp, 1) over (B, heads, Lp, d)
+            for L in k["layers"]:
+                lay, slay = cache.layers[L], src_cache.layers[L]
+                s = stats[f"kv L{min(k['layers'])}-{max(k['layers'])} {k['region']}"]
+                s["calls"] += 1
+                s["diff_norm"] += float(((slay.keys - lay.keys).float().norm(dim=-1) * m[..., 0]).sum())
+                s["n_pos"] += float(m.sum()) * lay.keys.shape[1]
+                if "record" in k:
+                    dv = (slay.values.float() - lay.values.float())[m.expand_as(lay.values)].view(-1, lay.values.shape[-1])
+                    acc = k.setdefault("_acc", {})
+                    a2 = acc.setdefault(L, {"m2": 0.0, "sum": 0.0, "n": 0})
+                    a2["m2"] = a2["m2"] + (dv.T @ dv).double().cpu()
+                    a2["sum"] = a2["sum"] + dv.sum(0).double().cpu()
+                    a2["n"] += dv.shape[0]
+                if not k.get("apply", True):
+                    continue
+                part = k.get("part", "kv")  # "k" / "v": keys only (where to read) / values only (what is read)
+                c = float(k.get("coef", 1.0))
+
+                def mix(src: Any, tgt: Any, c: float = c) -> Any:
+                    return src if c == 1.0 else (tgt.float() + c * (src.float() - tgt.float())).to(tgt.dtype)
+
+                if part in ("k", "kv"):
+                    lay.keys = torch.where(m, mix(slay.keys, lay.keys), lay.keys)
+                if part in ("v", "kv"):
+                    new_v = mix(slay.values, lay.values)
+                    if "proj" in k or "proj_random" in k:
+                        assert c == 1.0, "coef with proj is not supported"
+                        U = _basis(k, L, lay.values.shape[-1]).to(lay.values.device)
+                        dv = slay.values.float() - lay.values.float()
+                        new_v = (lay.values.float() + (dv @ U) @ U.T).to(lay.values.dtype)
+                    lay.values = torch.where(m, new_v, lay.values)
+        rec.clear()
+        for m in mlp + attn:
+            m.pop("_rec", None)
+        return out, cache
+
+    model.embed_prefix = embed_wrapped
+    pwe.forward = fwd_wrapped
+
+    def detach() -> None:
+        for h in handles:
+            h.remove()
+        del model.embed_prefix, pwe.forward  # back to the class methods
+
+    st["detach"] = detach
+    _ACTIVE[id(policy)] = st
+    for k in kv:
+        if "record" in k:
+            atexit.register(_dump_record, k)
+    if log := os.environ.get("SC_PATCH_LOG"):
+        atexit.register(lambda: Path(log).write_text(json.dumps(
+            {"spec": spec, "stats": {k: dict(v) for k, v in stats.items()}}, indent=1)))
+    return {"patch": {"spec": spec, "n_hooks": len(handles)}}
+
+
+def _mlp_hook(m: dict[str, Any], spec: dict[str, Any], mode: dict[str, Any], st: dict[str, Any],
+              stats: Any) -> Any:
+    tc = None
+    if m.get("mode", "out") == "feat":
+        from transcoder import Transcoder
+
+        L = m["layer"]
+        tc = Transcoder.load(Path(spec.get("tc_root", TC_ROOT)) / f"pg{L:02d}", "cpu").eval()
+        m["_tc"] = tc
+    gen = torch.Generator().manual_seed(int(m.get("seed", 0)))
+    key = f"mlp L{m['layer']} {m['region']} {m.get('mode', 'out')}" + (
+        f" top{m.get('top')} {m.get('pick', 'top')}" if tc is not None else "")
+
+    def enc(x: Any) -> Any:  # dense feature activations (n, F)
+        vals, idx, _ = tc.encode(x.float())
+        return torch.zeros(x.shape[0], tc.W_dec.shape[0], device=x.device).scatter_(1, idx, vals)
+
+    def hook(_mod: Any, inp: tuple, out: Any) -> Any:
+        if tc is not None and tc.W_dec.device != out.device:
+            tc.to(out.device)
+        if mode["m"] == "record":
+            region = st["regions"][m["region"]]
+            m["_rec"] = enc(inp[0][region]) if tc is not None else out.detach().clone()
+            return None
+        if mode["m"] != "patch":
+            return None
+        region = st["regions"][m["region"]]
+        s = stats[key]
+        s["calls"] += 1
+        s["n_pos"] += float(region.sum())
+        if tc is None:
+            s["diff_norm"] += float((m["_rec"] - out).float().norm(dim=-1)[region].sum())
+            return torch.where(region[..., None], m["_rec"].to(out.dtype), out)
+        diff = m["_rec"] - enc(inp[0][region])  # (P, F)
+        score = diff.abs().sum(0)
+        n_diff = int((score > 0).sum())
+        top = m.get("top", "all")
+        k = n_diff if top == "all" else min(int(top), n_diff)
+        if m.get("pick", "top") == "random":
+            cand = torch.nonzero(score > 0)[:, 0]
+            chosen = cand[torch.randperm(len(cand), generator=gen)[:k].to(cand.device)]
+        else:
+            chosen = torch.topk(score, k).indices
+        delta_all = diff @ tc.W_dec
+        delta = diff[:, chosen] @ tc.W_dec[chosen]
+        s["n_diff_feats"] += n_diff
+        s["n_chosen"] += k
+        s["delta_all_norm"] += float(delta_all.norm(dim=-1).sum())
+        s["delta_norm"] += float(delta.norm(dim=-1).sum())
+        s["captured"] += float(((delta * delta_all).sum(-1) / delta_all.pow(2).sum(-1).clamp_min(1e-12)).sum())
+        y = out.clone()
+        y[region] = (out[region].float() + delta).to(out.dtype)
+        return y
+
+    return hook
+
+
+def _attn_hook(m: dict[str, Any], mode: dict[str, Any], st: dict[str, Any], stats: Any) -> Any:
+    key = f"attn L{m['layer']} {m['region']}"
+
+    def hook(_mod: Any, _inp: tuple, out: Any) -> Any:
+        o = out[0] if isinstance(out, tuple) else out
+        if mode["m"] == "record":
+            m["_rec"] = o.detach().clone()
+            return None
+        if mode["m"] != "patch":
+            return None
+        region = st["regions"][m["region"]]
+        s = stats[key]
+        s["calls"] += 1
+        s["n_pos"] += float(region.sum())
+        s["diff_norm"] += float((m["_rec"] - o).float().norm(dim=-1)[region].sum())
+        new = torch.where(region[..., None], m["_rec"].to(o.dtype), o)
+        return (new, *out[1:]) if isinstance(out, tuple) else new
+
+    return hook
+
+
+def _basis(k: dict[str, Any], L: int, d: int) -> Any:
+    cache = k.setdefault("_U", {})
+    if L not in cache:
+        n = int(k["k"])
+        if "proj_random" in k:
+            g = torch.Generator().manual_seed(int(k["proj_random"]) * 100 + L)
+            q, _ = torch.linalg.qr(torch.randn(d, n, generator=g))
+            cache[L] = q
+        else:
+            import numpy as np
+
+            cache[L] = torch.from_numpy(np.load(k["proj"])[f"U{L}"][:, :n]).float()
+    return cache[L]
+
+
+def _dump_record(k: dict[str, Any]) -> None:
+    import numpy as np
+
+    out = {}
+    for L, a in k.get("_acc", {}).items():
+        out[f"m2_{L}"] = a["m2"].numpy()
+        out[f"sum_{L}"] = a["sum"].numpy()
+        out[f"n_{L}"] = np.array(a["n"])
+    np.savez(k["record"], **out)
+
+
+def detach_patch(policy: Any) -> None:
+    _ACTIVE.pop(id(policy))["detach"]()
+
+
+def patch_from_env(policy: Any, raw: str) -> dict[str, Any]:
+    spec = json.loads(Path(raw).read_text() if not raw.lstrip().startswith("{") else raw)
+    return attach_patch(policy, spec)

@@ -627,6 +627,11 @@ def load_policy(
         import tc_hooks
 
         meta.update(tc_hooks.edit_from_env(policy, spec))
+    if spec := os.environ.get("SC_PATCH"):  # circuit tracing: closed-loop activation patching between two prompts
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "circuit"))
+        import patch_hooks
+
+        meta.update(patch_hooks.patch_from_env(policy, spec))
     tokenizer = load_tokenizer()
     pre, post = make_pre_post_processors(
         policy_cfg=cfg,
