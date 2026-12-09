@@ -152,7 +152,8 @@ def main() -> None:
                     help="pg only: subtract per-prefix-position means of MLP input and output (T059)")
     ap.add_argument("--variants", default="",
                     help="T070: several transcoders per layer from one collection pass, 'name:opt,opt;name:…' with "
-                         "opts skip | x2 | x4 (dictionary size); each goes to <out>/<name>/<layer>")
+                         "opts skip | x2 | x4 (dictionary size) | seed<N> (T075: init seed only, same frames and "
+                         "order as --seed); each goes to <out>/<name>/<layer>")
     ap.add_argument("--out-root", default=os.environ.get("SC_OUT_ROOT", "/outputs/VLA-shortcut-exps"))
     ap.add_argument("--data", default="libero", choices=["libero", "droid"])
     ap.add_argument("--droid-train", default="0-19999", help="droid: training episode range a-b")
@@ -306,7 +307,8 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
             cfg = TCConfig(d_model, d_model, args.expansion * d_model * mult, args.k, film=(fam == "ae"), n_pos=n_pos,
                            skip="skip" in vo)
             u = (L, vn)
-            tcs[u] = Transcoder(cfg, seed=args.seed).cuda()
+            init_seed = next((int(o[4:]) for o in vo if o.startswith("seed")), args.seed)
+            tcs[u] = Transcoder(cfg, seed=init_seed).cuda()
             opts[u] = torch.optim.Adam(tcs[u].parameters(), lr=args.lr)
             ck = udir[u] / "ckpt.pt"
             if ck.exists():
