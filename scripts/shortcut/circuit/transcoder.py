@@ -9,6 +9,10 @@ A transcoder predicts an MLP's output from that MLP's input (the normed residual
 only conditions the optimization: for a fixed t the pre-activation stays affine in x̃, as the LRM needs).
 
 Loss: variance-normalized MSE  E‖y − ŷ‖² / Σ_j Var(y_j)  (DifFRACT), plus AuxK on dead latents.
+
+skip=True (skip transcoder, Paulo et al. 2025): ŷ += W_skip · (x̃ − μ)/σ, a dense linear term (zero-init) that
+takes the MLP's linear part so the sparse features spend their capacity on the rest. Code that rebuilds ŷ from
+`decode` alone (lrm_tc, graph_a) then puts the skip term into the error; use `skip_out` to add it.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ class TCConfig:
     k_aux: int = 512
     aux_alpha: float = 1 / 32
     dead_tokens: int = 2_000_000  # a latent is dead if it did not fire for this many training tokens
+    skip: bool = False
 
 
 def time_embedding(t: Tensor, dim: int) -> Tensor:
@@ -56,6 +61,8 @@ class Transcoder(nn.Module):
         self.register_buffer("x_sd", torch.ones(cfg.d_in))
         self.register_buffer("y_var", torch.ones(()))  # Σ_j Var(y_j) of the training data
         self.register_buffer("since_fired", torch.zeros(cfg.n_feat, dtype=torch.long))
+        if cfg.skip:
+            self.W_skip = nn.Parameter(torch.zeros(cfg.d_out, cfg.d_in))
         if cfg.film:
             self.film = nn.Sequential(nn.Linear(cfg.t_dim, 256), nn.SiLU(), nn.Linear(256, 2 * cfg.d_in))
             nn.init.zeros_(self.film[2].weight)
@@ -89,14 +96,19 @@ class Transcoder(nn.Module):
         out = z @ self.W_dec
         return out + self.b_dec if bias else out
 
+    def skip_out(self, x: Tensor) -> Tensor | float:
+        if not self.cfg.skip:
+            return 0.0
+        return ((x.float() - self.x_mu) / self.x_sd) @ self.W_skip.T
+
     def forward(self, x: Tensor, t: Tensor | None = None) -> Tensor:
         vals, idx, _ = self.encode(x, t)
-        return self.decode(vals, idx)
+        return self.decode(vals, idx) + self.skip_out(x)
 
     def loss(self, x: Tensor, y: Tensor, t: Tensor | None = None) -> tuple[Tensor, dict[str, float]]:
         y = y.float()
         vals, idx, pre = self.encode(x, t)
-        y_hat = self.decode(vals, idx)
+        y_hat = self.decode(vals, idx) + self.skip_out(x)
         err = y - y_hat
         nmse = err.pow(2).sum(-1).mean() / self.y_var
         with torch.no_grad():
@@ -125,7 +137,7 @@ class Transcoder(nn.Module):
             xb, yb = x[i : i + bs].cuda(), y[i : i + bs].cuda().float()
             tb = None if t is None else t[i : i + bs].cuda()
             vals, idx, _ = self.encode(xb, tb)
-            se.append((yb - self.decode(vals, idx)).pow(2).sum(-1).cpu())
+            se.append((yb - self.decode(vals, idx) - self.skip_out(xb)).pow(2).sum(-1).cpu())
             l0.append((vals > 0).sum(-1).cpu())
         return {"se": torch.cat(se), "l0": torch.cat(l0)}
 

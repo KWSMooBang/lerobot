@@ -180,7 +180,7 @@ def main() -> None:
             xb, yb = x[i : i + args.tok_chunk].float(), y[i : i + args.tok_chunk].float()
             tb = None if t is None else t[i : i + args.tok_chunk]
             vals, idx, _ = tc.encode(xb, tb)
-            se.append((yb - tc.decode(vals, idx)).pow(2).sum(-1))
+            se.append((yb - tc.decode(vals, idx) - tc.skip_out(xb)).pow(2).sum(-1))
             l0.append((vals > 0).sum(-1))
         return torch.cat(se), torch.cat(l0)
 

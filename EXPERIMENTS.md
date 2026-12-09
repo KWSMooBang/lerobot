@@ -321,3 +321,17 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - (A) 검증 범위 성공 에피소드 786개 전부 (48 building, 12,361 frame, 15 간격). 학습 때 검증값과 모든 층 ±0.01 → 일반화됨. VLM 오차 몫: 손목 카메라 화면 (token 28%) 이 36–44%, letterbox 검은 띠 (카메라 token 37.5%) 가 25–33%, text (9%) 가 6–14%. 8층 nmse 외부 화면 .25 / 손목 화면 .65 / text .45. 동작 담당 8–12층은 마지막 denoising step 에서 nmse 가 커짐 (10층 t=1 .05 → t=0.1 .23; 자기 분산 대비로는 .19 → .11).
 - (B) 성공 에피소드 200 × 5 frame, noise 4개 공유, MLP → transcoder (error 없음). 원래 예측과 차이 ÷ noise 흔들림 (중앙): 동작 담당 교체 0.06 (cos 0.99, GT 오차 0.059 그대로, 그리퍼 99.3%), VLM 교체 2.15 (cos 0.66, 39% frame 이 3배 초과, GT 오차 0.151 > 속도 0 기준 0.128, 그리퍼 92%), 전부 교체 VLM 과 같음. LIBERO T050 은 VLM 교체 cos 0.89.
 **판단**: keep — 동작 담당 transcoder 통과, VLM transcoder 미달 (feature 만으로 action 재현 안 됨, LIBERO 보다 나쁨) → VLM 경로 그래프는 error node 몫이 클 것. next: 층별 단독 교체 open-loop (약 3 GPU-h) 로 무너뜨리는 층 찾기 → 그 층 이어 학습 / 검은 띠 처리 (사람 결정).
+
+## T065 VLM transcoder 층별 교체 진단 (open-loop, VGI-102 RTX 4090 GPU 5, 2026-12-09)
+- 코드 tc_layer_sweep.py. 결과 /outputs/VLA-shortcut-exps/analysis/droid/t065_tc_sweep/ (README.md, run1/runs.jsonl). ≈ 1 GPU-h. 첫 실행은 14층에서 GPU 메모리 부족 (transcoder 를 계속 들고 있었음) → run 마다 내리도록 고쳐 이어 돌림.
+- T064 openloop_none 의 첫 500 frame × noise 2, 기준 run 은 차이 0 으로 재현. 지표 ratio = 원래 예측과 차이 ÷ 원래 noise 흔들림 (중앙값).
+- 단독 교체: 0–5층 0.006–0.07, 6–12층 0.20–0.31 (11층 최대), 13층 0.16, 14·15층 0.02 / 0.006, 16층 0 (VLM 마지막 층 MLP 출력은 action 에 닿지 않음: 동작 담당은 각 층 KV 를 MLP 앞에서 읽음).
+- 누적 교체 0..L: L=5 0.38, 6 0.78, 8 1.65, 11 2.89 (GT 오차 0.137), 13 3.58 (최대, 0.165), 15·16 2.61 (0.135). 0–11층 단독 합 ≈ 1.6 < 누적 2.9 → 오차가 쌓이며 단순 합보다 커짐. 14·15층은 오차를 일부 되돌림 (원인 모름).
+**판단**: keep — 혼자 action 을 무너뜨리는 층은 없고, 6층부터 쌓이는 오차가 원인. 16층 transcoder 는 재학습 불필요. 층별 nMSE 만 낮추는 것으로 부족할 수 있음 → T066.
+
+## T066 VLM transcoder 학습 변형 비교 (8층, VGI-102 RTX 4090 GPU 1·5, 2026-12-09)
+- 코드 tc_pilot.py (같은 activation 흐름으로 변형 5개 동시 학습, GPU 시분할), transcoder.py `skip`. 결과 /outputs/VLA-shortcut-exps/analysis/droid/t066_tc_pilot/ (README.md, pg08/, openloop_pg08/). ≈ 4.5 GPU-h. 첫 실행 두 번은 GPU 메모리 부족 (lock 을 넘겨받은 직후 / 수집 중 transcoder 가 GPU 에 남음) → transcoder 와 정책이 GPU 를 번갈아 쓰도록 고침.
+- 80,000 frame (에피소드 0–9999), 검증 T063 과 같음. 변형 base (T063 설정) / A 묶음마다 2번 학습 / B skip 항 / C letterbox 검은 띠 제외 / E 32×.
+- 검은 띠 뺀 nMSE: base .526, A .514, AB .476, ABC .482, ABCE .473 (skip 만 .78). 손목 카메라 화면 .70–.76 으로 가장 나쁨.
+- 8층만 바꾼 open-loop ratio: run1 (370k frame) .247 → 검은 띠에 실제 MLP 출력 유지 .193; base .273, A .255, AB .261, AB_kb .217, ABC_kb .213, ABCE_kb .193.
+**판단**: keep — 검은 띠는 실제 MLP 출력 유지 (분석 시 error) 가 공짜로 −22%. 학습 설정 변화 (A·B·C·E) 는 nMSE −10%, action 차이는 층당 20–30% 개선에 그침. 데이터 4.6배도 −10%. 누적 2.6 을 noise 수준으로 내리기엔 부족 → 오차가 쌓이는 문제를 직접 다루는 방식 (앞 층 교체 입력으로 학습 / 교체 모델의 action 출력으로 미세조정) 검토 필요 (사람 결정).
