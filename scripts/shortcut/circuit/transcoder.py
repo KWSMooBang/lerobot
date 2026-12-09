@@ -13,6 +13,9 @@ offset b_dec + δy[p], where δ[p] are the training means at prefix position p (
 global mean. The position means are then given for free and the features only code deviations from them;
 for a fixed position everything stays affine. Callers must pass `pos` (prefix position of each token).
 
+Optional skip connection (`skip`, T070): ŷ += W_skip · (x̃ − μ)/σ, a linear map from the (centred, scaled) input
+learned with the features (skip transcoder). The linear part needs no features; graphs treat it as a linear edge.
+
 Loss: variance-normalized MSE  E‖y − ŷ‖² / Σ_j Var(y_j)  (DifFRACT), plus AuxK on dead latents.
 """
 
@@ -39,6 +42,7 @@ class TCConfig:
     aux_alpha: float = 1 / 32
     dead_tokens: int = 2_000_000  # a latent is dead if it did not fire for this many training tokens
     n_pos: int = 0  # > 0: per-position centring of input and output (prefix positions 0..n_pos-1)
+    skip: bool = False  # linear skip connection from the normalised input to the output
 
 
 def time_embedding(t: Tensor, dim: int) -> Tensor:
@@ -62,6 +66,8 @@ class Transcoder(nn.Module):
         self.register_buffer("x_sd", torch.ones(cfg.d_in))
         self.register_buffer("y_var", torch.ones(()))  # Σ_j Var(y_j) of the training data
         self.register_buffer("since_fired", torch.zeros(cfg.n_feat, dtype=torch.long))
+        if cfg.skip:
+            self.W_skip = nn.Parameter(torch.zeros(cfg.d_out, cfg.d_in))
         if cfg.n_pos:
             self.register_buffer("pos_dx", torch.zeros(cfg.n_pos, cfg.d_in))
             self.register_buffer("pos_dy", torch.zeros(cfg.n_pos, cfg.d_out))
@@ -96,9 +102,16 @@ class Transcoder(nn.Module):
         """Fixed output offset b_dec + δy[p] (the per-position mean prediction)."""
         return self.b_dec + self.pos_dy[self._pos(pos)] if self.cfg.n_pos else self.b_dec.expand(len(pos), -1)
 
-    def pre_acts(self, x: Tensor, t: Tensor | None = None, pos: Tensor | None = None) -> Tensor:
+    def norm_in(self, x: Tensor, pos: Tensor | None = None) -> Tensor:
         mu = self.x_mu + self.pos_dx[self._pos(pos)] if self.cfg.n_pos else self.x_mu
-        u = (x.float() - mu) / self.x_sd
+        return (x.float() - mu) / self.x_sd
+
+    def skip_out(self, x: Tensor, pos: Tensor | None = None) -> Tensor | float:
+        """The skip connection's contribution (0 without skip)."""
+        return self.norm_in(x, pos) @ self.W_skip.T if self.cfg.skip else 0.0
+
+    def pre_acts(self, x: Tensor, t: Tensor | None = None, pos: Tensor | None = None) -> Tensor:
+        u = self.norm_in(x, pos)
         if self.cfg.film:
             assert t is not None
             gb = self.film(time_embedding(t, self.cfg.t_dim))
@@ -119,15 +132,21 @@ class Transcoder(nn.Module):
             return out
         return out + (self.b_dec + self.pos_dy[self._pos(pos)] if self.cfg.n_pos else self.b_dec)
 
+    def _decode_sparse(self, vals: Tensor, idx: Tensor) -> Tensor:
+        """Σ_k vals[:, k] · W_dec[idx[:, k]] without the dense (N, n_feat) code (training: saves memory)."""
+        return torch.nn.functional.embedding_bag(idx, self.W_dec, per_sample_weights=vals.to(self.W_dec.dtype),
+                                                 mode="sum")
+
     def forward(self, x: Tensor, t: Tensor | None = None, pos: Tensor | None = None) -> Tensor:
         vals, idx, _ = self.encode(x, t, pos)
-        return self.decode(vals, idx, pos=pos)
+        return self.decode(vals, idx, pos=pos) + self.skip_out(x, pos)
 
     def loss(self, x: Tensor, y: Tensor, t: Tensor | None = None,
              pos: Tensor | None = None) -> tuple[Tensor, dict[str, float]]:
         y = y.float()
         vals, idx, pre = self.encode(x, t, pos)
-        y_hat = self.decode(vals, idx, pos=pos)
+        off = self.b_dec + self.pos_dy[self._pos(pos)] if self.cfg.n_pos else self.b_dec
+        y_hat = self._decode_sparse(vals, idx) + off + self.skip_out(x, pos)
         err = y - y_hat
         nmse = err.pow(2).sum(-1).mean() / self.y_var
         with torch.no_grad():
@@ -143,7 +162,7 @@ class Transcoder(nn.Module):
             ka = min(self.cfg.k_aux, n_dead)
             pa = pre.masked_fill(~dead[None], -torch.inf)
             av, ai = pa.topk(ka, dim=-1)
-            e_hat = self.decode(torch.relu(av), ai, bias=False)
+            e_hat = self._decode_sparse(torch.relu(av), ai)
             aux = (err.detach() - e_hat).pow(2).sum(-1).mean() / self.y_var
             loss = loss + self.cfg.aux_alpha * aux
         return loss, {"nmse": float(nmse), "aux": float(aux), "dead_frac": n_dead / self.cfg.n_feat}
@@ -151,21 +170,27 @@ class Transcoder(nn.Module):
     @torch.no_grad()
     def evaluate(self, x: Tensor, y: Tensor, t: Tensor | None = None, bs: int = 8192,
                  pos: Tensor | None = None) -> dict[str, Tensor]:
-        """Per-token squared error (and, with pos, that of the per-position mean alone: se_pos)."""
-        se, l0, sp = [], [], []
+        """Per-token squared error (and, with pos, that of the per-position mean alone: se_pos; with skip, the
+        squared norm of the skip contribution: skip2)."""
+        se, l0, sp, sk = [], [], [], []
         dev = self.W_enc.device
         for i in range(0, x.shape[0], bs):
             xb, yb = x[i : i + bs].to(dev), y[i : i + bs].to(dev).float()
             tb = None if t is None else t[i : i + bs].to(dev)
             pb = None if pos is None else pos[i : i + bs].to(dev)
             vals, idx, _ = self.encode(xb, tb, pb)
-            se.append((yb - self.decode(vals, idx, pos=pb)).pow(2).sum(-1).cpu())
+            so = self.skip_out(xb, pb)
+            se.append((yb - self.decode(vals, idx, pos=pb) - so).pow(2).sum(-1).cpu())
+            if self.cfg.skip:
+                sk.append(so.pow(2).sum(-1).cpu())
             l0.append((vals > 0).sum(-1).cpu())
             if pb is not None and self.cfg.n_pos:
                 sp.append((yb - self.pos_offset(pb)).pow(2).sum(-1).cpu())
         out = {"se": torch.cat(se), "l0": torch.cat(l0)}
         if sp:
             out["se_pos"] = torch.cat(sp)
+        if sk:
+            out["skip2"] = torch.cat(sk)
         return out
 
     def save(self, out: Path, extra: dict | None = None) -> None:
