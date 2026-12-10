@@ -199,6 +199,10 @@ def main() -> None:
     ap.add_argument("--out-root", default=os.environ.get("SC_OUT_ROOT", "/outputs/VLA-shortcut-exps"))
     ap.add_argument("--frames", default="", help="csv (obs, ep, frame, suite): custom observations instead of phase2b")
     ap.add_argument("--mech", action="store_true", help="split edges / D into qk_ae, qk_vlm, size, frozen parts")
+    ap.add_argument("--wire", default="", help="csv (obs, file, call, instr, label, noise_key): rollout wire "
+                    "observations (npz of image / image2 / state per policy call) with a given sentence (T076)")
+    ap.add_argument("--wire-axes", default="", help="npz o<obs> -> (50, 7) unit direction for target 'axis': "
+                    "J = -<v[:, :7], U> (+ = the action moves along U)")
     ap.add_argument("--tc-device", default="gpu", choices=("gpu", "cpu"),
                     help="cpu: transcoders live on the CPU and are moved to the model GPU one site at a time")
     args = ap.parse_args()
@@ -226,7 +230,14 @@ def main() -> None:
     tg_all["close@exec"] = lambda v: -v[:10, 6].mean()  # velocity ≈ noise − action: + = toward closing (T073)
     tnames = args.targets.split(",")
     steps = [int(s) for s in args.steps.split(",")]
-    if args.frames:
+    axes = np.load(args.wire_axes) if args.wire_axes else None
+    if args.wire:
+        obs_tab = pd.read_csv(args.wire).set_index("obs")
+        obs_tab["suite"] = obs_tab["label"]
+        obs_tab["ep"] = obs_tab["noise_key"]
+        obs_tab["frame"] = obs_tab["call"]
+        args.obs = ",".join(str(i) for i in obs_tab.index) if args.obs == "0,3,6,9" else args.obs
+    elif args.frames:
         obs_tab = pd.read_csv(args.frames).set_index("obs")
         args.obs = ",".join(str(i) for i in obs_tab.index) if args.obs == "0,3,6,9" else args.obs
     else:
@@ -241,10 +252,11 @@ def main() -> None:
         m = resolve_model(args.model, Path(args.out_root))
         policy, pre, _post, _ep, _epo, tokenizer, _ = load_policy("pi05", m["ckpt"], "libero_spatial", 10, "cuda",
                                                                  m["adapter"])
-        repo, root, rev = dataset_source(Path(args.out_root))
-        ds_eps = sorted(int(e) for e in obs_tab.ep.unique()) if args.frames else meta["eval_episodes"]
-        ds = LeRobotDataset(repo, root=root, revision=rev, episodes=ds_eps)
-        cols = ds.hf_dataset.select_columns(["episode_index", "frame_index"]).to_pandas()
+        if not args.wire:
+            repo, root, rev = dataset_source(Path(args.out_root))
+            ds_eps = sorted(int(e) for e in obs_tab.ep.unique()) if args.frames else meta["eval_episodes"]
+            ds = LeRobotDataset(repo, root=root, revision=rev, episodes=ds_eps)
+            cols = ds.hf_dataset.select_columns(["episode_index", "frame_index"]).to_pandas()
         model = policy.model
         model.to(torch.float32)
         model.paligemma_with_expert.precision = torch.float32
@@ -282,9 +294,20 @@ def main() -> None:
         for oi in [int(s) for s in args.obs.split(",")]:
             o = obs_tab.loc[oi]
             ep, fr = int(o.ep), int(o.frame)
-            idx = int(cols.index[(cols.episode_index == ep) & (cols.frame_index == fr)][0])
-            batch = next(iter(DataLoader(Subset(ds, [idx]), batch_size=1)))
+            if args.wire:  # rollout wire observation (as the policy server got it) + the given sentence
+                wz = np.load(o.file)
+                batch = {"observation.images.image": torch.from_numpy(wz["image"][fr]).permute(2, 0, 1).float()
+                         .div(255)[None],
+                         "observation.images.image2": torch.from_numpy(wz["image2"][fr]).permute(2, 0, 1).float()
+                         .div(255)[None],
+                         "observation.state": torch.from_numpy(wz["state"][fr]).float()[None], "task": [str(o.instr)]}
+            else:
+                idx = int(cols.index[(cols.episode_index == ep) & (cols.frame_index == fr)][0])
+                batch = next(iter(DataLoader(Subset(ds, [idx]), batch_size=1)))
             task = batch["task"][0] if "task" in batch else ""
+            if axes is not None:
+                U_ = torch.tensor(axes[f"o{oi}"], dtype=torch.float32, device="cuda:0")
+                tg_all["axis"] = lambda v, U_=U_: -(v[:, :7] * U_).sum()
             noise = noise_for(np.array([ep]), np.array([fr]), (cfg.chunk_size, cfg.max_action_dim), 0).cuda()
             with torch.no_grad():
                 ob = pre(batch)
@@ -350,6 +373,16 @@ def main() -> None:
                             act=fact.cpu().numpy()[pp, ss], te=(gp * fact).cpu().numpy()[pp, ss],
                             group=(grp_pre if s_ == "pre" else grp_suf)[pp])))
                     allf = pd.concat(rows, ignore_index=True)
+                    # basis-free site totals per region (T076): Σ all active features and the error, per (site, region)
+                    site_region = []
+                    for (s_, L) in acts:
+                        gr_ = grp_pre if s_ == "pre" else grp_suf
+                        fe_ = allf[(allf.stream == s_) & (allf.layer == L)].groupby("group").te.sum()
+                        ee_ = (errs[(s_, L)] * g_site[(s_, L)]).sum(-1).cpu().numpy()
+                        for gname in np.unique(gr_):
+                            site_region.append(dict(stream=s_, layer=L, group=str(gname),
+                                                    te_feat=float(fe_.get(gname, 0.0)),
+                                                    te_err=float(ee_[gr_[: len(ee_)] == gname].sum())))
                     gkeys = ["stream", "layer", "feature", "group"]
                     grp = allf.groupby(gkeys, sort=False).agg(te=("te", "sum"), act=("act", "sum"),
                                                               n_pos=("pos", "size")).reset_index()
@@ -705,7 +738,7 @@ def main() -> None:
                                                  np.abs(sum(D_ for _A, D_ in mparts.values()) - D).max()))
                         if mparts else None)
                     (out / "graphs" / f"o{oi}_k{k}_{tname}.json").write_text(json.dumps(
-                        dict(info=info, nodes=node_out, edges=edges_out, qk=qk_info), indent=0))
+                        dict(info=info, nodes=node_out, edges=edges_out, qk=qk_info, site_region=site_region), indent=0))
                     summary.append({kk: (json.dumps(vv) if isinstance(vv, dict) else vv) for kk, vv in info.items()})
                     del cot, site_st, gproj, g_site, gs, leaves, v, J, pin, xin
                     torch.cuda.empty_cache()
