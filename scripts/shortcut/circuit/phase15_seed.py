@@ -49,7 +49,7 @@ class StopPrefix(Exception):
 
 
 def seed_dirs(args: Any, L: int) -> dict[int, Path]:
-    d = {0: CT / "phase1" / "full" / f"pg{L:02d}"}
+    d = {0: Path(args.seed0_root) / f"pg{L:02d}"}
     for s in args.seeds:
         d[s] = Path(args.tc_root) / f"s{s}" / f"pg{L:02d}"
     return d
@@ -92,11 +92,12 @@ def collect(args: Any, out: Path, log: Any) -> None:
             return o
 
         def hook_for(L: int) -> Any:
-            def pg_hook(_m: Any, inp: tuple, _out: Any) -> None:
+            def pg_hook(_m: Any, inp: tuple, out_: Any) -> None:
                 x = inp[0][st["pad"]].float()
+                y = out_[st["pad"]].float()  # an SAE (cfg.sae) encodes the MLP output
                 with torch.no_grad():
                     for s in [0, *args.seeds]:
-                        vals, idx, _ = tcs[(L, s)].encode(x)
+                        vals, idx, _ = tcs[(L, s)].encode(y if tcs[(L, s)].cfg.sae else x)
                         codes[(L, s)]["idx"].append(idx.to(torch.int16).cpu().numpy())
                         codes[(L, s)]["val"].append(vals.half().cpu().numpy())
                 if L == deepest:
@@ -220,7 +221,8 @@ def compare(args: Any, out: Path, log: Any) -> None:
 
             dec = {s: unit(W[s].W_dec.detach()) for s in dirs}
             enc = {s: unit(W[s].W_enc.detach()) for s in dirs}
-            special = sorted(set(named[named.layer == L].feature) | set(sel[sel.layer == L].feature))
+            special = [] if W[0].cfg.sae else sorted(set(named[named.layer == L].feature) |
+                                                     set(sel[sel.layer == L].feature))
             for a, b in pairs:
                 t0 = time.time()
                 BT = csr_T(b)
@@ -317,8 +319,10 @@ def compare(args: Any, out: Path, log: Any) -> None:
         pd.concat(rows_feat).to_csv(out / "features.csv.gz", index=False)
         pd.DataFrame(rows_all).to_csv(out / "pairs.csv", index=False)
         nm = pd.DataFrame(rows_named)
-        nm = nm.merge(named, on=["layer", "feature"], how="left")
-        nm["in_graph"] = nm.apply(lambda r: bool(((sel.layer == r.layer) & (sel.feature == r.feature)).any()), axis=1)
+        if len(nm):
+            nm = nm.merge(named, on=["layer", "feature"], how="left")
+            nm["in_graph"] = nm.apply(lambda r: bool(((sel.layer == r.layer) & (sel.feature == r.feature)).any()),
+                                      axis=1)
         nm.to_json(out / "named.json", orient="records", force_ascii=False, indent=1)
         (out / "run.json").write_text(json.dumps(dict(args=vars(args), n_tok=int(n_tok),
                                                       regions=np.bincount(region, minlength=4).tolist(),
@@ -347,6 +351,11 @@ def summarize(out: Path) -> None:
         n=("feature", "size"), ge07=("corr", lambda x: (x >= 0.7).mean()), corr_med=("corr", "median"),
         dec_med=("pair_dec_cos", "median"))
     lines.append(tb.round(3).to_string())
+    if not len(nm):  # SAE run: the phase-4 named features are transcoder features
+        txt = "\n".join(lines)
+        (out / "summary.txt").write_text(txt)
+        print(txt)
+        return
     lines.append("== named and graph features (seed 0 vs seed b): best corr, R² from the 5 best, decoder cos, meaning")
     for _, r in nm[nm.a == 0].sort_values(["layer", "feature", "b"]).iterrows():
         lab = r["label"] if isinstance(r["label"], str) else "(graph only)"
@@ -379,6 +388,8 @@ def main() -> None:
     ap.add_argument("--layers", type=lambda s: [int(x) for x in s.split(",")], default=[13, 15])
     ap.add_argument("--seeds", type=lambda s: [int(x) for x in s.split(",")], default=[1, 2])
     ap.add_argument("--tc-root", default=str(CT / "phase15" / "tc"))
+    ap.add_argument("--seed0-root", default=str(CT / "phase1" / "full"),
+                    help="seed 0 dictionaries (<root>/pg{L}); T079 points it at the seed-0 SAEs")
     ap.add_argument("--stride", type=int, default=5, help="every Nth phase-4 sweep frame")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--batch", type=int, default=16)

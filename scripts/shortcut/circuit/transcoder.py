@@ -16,6 +16,9 @@ for a fixed position everything stays affine. Callers must pass `pos` (prefix po
 Optional skip connection (`skip`, T070): ŷ += W_skip · (x̃ − μ)/σ, a linear map from the (centred, scaled) input
 learned with the features (skip transcoder). The linear part needs no features; graphs treat it as a linear edge.
 
+SAE (`sae`, T079): the same model trained to reconstruct the MLP output from itself (x = y); graphs then read
+its features off the real MLP output, so edges into them pass through the MLP's own Jacobian.
+
 Loss: variance-normalized MSE  E‖y − ŷ‖² / Σ_j Var(y_j)  (DifFRACT), plus AuxK on dead latents.
 """
 
@@ -43,6 +46,7 @@ class TCConfig:
     dead_tokens: int = 2_000_000  # a latent is dead if it did not fire for this many training tokens
     n_pos: int = 0  # > 0: per-position centring of input and output (prefix positions 0..n_pos-1)
     skip: bool = False  # linear skip connection from the normalised input to the output
+    sae: bool = False  # T079: a TopK SAE on the MLP *output* (callers pass y as the input); same code otherwise
 
 
 def time_embedding(t: Tensor, dim: int) -> Tensor:

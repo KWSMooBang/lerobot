@@ -78,7 +78,8 @@ def freeze_tc(parts: Parts, fz: Frozen, pre: dict[int, Transcoder], suf: dict[in
         x = _norm_plain(ln, fz.pre_hin[L][1], fz.pre_inv[L][1])  # (B, Lp, d)
         b, n, d = x.shape
         dev = tc.W_enc.device
-        vals, idx, _ = tc.encode(x.reshape(-1, d).to(dev))
+        x_enc = fz.pre_mlp[L] if tc.cfg.sae else x  # SAE (T079): features read off the real MLP output
+        vals, idx, _ = tc.encode(x_enc.reshape(-1, d).to(dev))
         on = (vals > 0).reshape(b, n, -1) & valid[..., None].to(dev)  # padded positions: no feature nodes
         vals = vals * on.reshape(b * n, -1)
         y_hat = tc.decode(vals, idx).reshape(b, n, d).to(x.device)

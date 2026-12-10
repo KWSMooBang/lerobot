@@ -153,7 +153,7 @@ def main() -> None:
     ap.add_argument("--variants", default="",
                     help="T070: several transcoders per layer from one collection pass, 'name:opt,opt;name:…' with "
                          "opts skip | x2 | x4 (dictionary size) | seed<N> (T075: init seed only, same frames and "
-                         "order as --seed); each goes to <out>/<name>/<layer>")
+                         "order as --seed) | sae (T079: TopK SAE on the MLP output); each goes to <out>/<name>/<layer>")
     ap.add_argument("--out-root", default=os.environ.get("SC_OUT_ROOT", "/outputs/VLA-shortcut-exps"))
     ap.add_argument("--data", default="libero", choices=["libero", "droid"])
     ap.add_argument("--droid-train", default="0-19999", help="droid: training episode range a-b")
@@ -305,7 +305,8 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
             n_pos = 1024 if (args.center_pos and fam == "pg") else 0
             mult = 4 if "x4" in vo else (2 if "x2" in vo else 1)
             cfg = TCConfig(d_model, d_model, args.expansion * d_model * mult, args.k, film=(fam == "ae"), n_pos=n_pos,
-                           skip="skip" in vo)
+                           skip="skip" in vo, sae="sae" in vo)
+            assert not (cfg.sae and (cfg.film or cfg.skip)), "sae: VLM only, no skip"
             u = (L, vn)
             init_seed = next((int(o[4:]) for o in vo if o.startswith("seed")), args.seed)
             tcs[u] = Transcoder(cfg, seed=init_seed).cuda()
@@ -329,10 +330,11 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
             for L, _n, vn, _vo in units:
                 u, n = (L, vn), uname[(L, vn)]
                 tc, opt, d = tcs[u], opts[u], data[L]
+                xk = "y" if tc.cfg.sae else "x"  # SAE: reconstruct the output from itself
                 if c == 0:
                     sub = torch.randperm(d["x"].shape[0])[:200_000]
-                    tc.init_stats(d["x"][sub].cuda(), d["y"][sub].cuda(), d["p"][sub].cuda() if "p" in d else None)
-                x, y = d["x"].pin_memory(), d["y"].pin_memory()
+                    tc.init_stats(d[xk][sub].cuda(), d["y"][sub].cuda(), d["p"][sub].cuda() if "p" in d else None)
+                x, y = d[xk].pin_memory(), d["y"].pin_memory()
                 tt = d["t"] if "t" in d else None
                 pp = d["p"] if (tc.cfg.n_pos and "p" in d) else None
                 perm = torch.randperm(x.shape[0])
@@ -357,7 +359,7 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
                 row[f"{n}_dead"] = mm["dead_frac"]
                 row["lr"] = lr
                 if (c + 1) % args.eval_every == 0 or c + 1 == n_chunks:
-                    e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"), bs=2048, pos=ev[L].get("p") if tc.cfg.n_pos else None)
+                    e = tc.evaluate(ev[L][xk], ev[L]["y"], ev[L].get("t"), bs=2048, pos=ev[L].get("p") if tc.cfg.n_pos else None)
                     row[f"{n}_eval_nmse"] = float(e["se"].mean() / ev_var[L])
                 if (c + 1) % args.ckpt_every == 0 and c + 1 < n_chunks:
                     udir[u].mkdir(parents=True, exist_ok=True)
@@ -373,7 +375,8 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
         for L, n0, vn, _vo in units:
             u, n = (L, vn), uname[(L, vn)]
             tc = tcs[u]
-            e = tc.evaluate(ev[L]["x"], ev[L]["y"], ev[L].get("t"), bs=2048, pos=ev[L].get("p") if tc.cfg.n_pos else None)
+            e = tc.evaluate(ev[L]["y" if tc.cfg.sae else "x"], ev[L]["y"], ev[L].get("t"), bs=2048,
+                            pos=ev[L].get("p") if tc.cfg.n_pos else None)
             res: dict[str, Any] = dict(layer=n0, variant=vn, eval_nmse=float(e["se"].mean() / ev_var[L]),
                                        l0=float(e["l0"].float().mean()), dead_frac=float(
                                            (tc.since_fired > tc.cfg.dead_tokens).float().mean()),

@@ -554,6 +554,7 @@ def main() -> None:
                         return sc
 
                     cot: dict = {}  # node -> (site, positions tensor | None, cotangent on x̃ rows)
+                    cot_y: dict = {}  # SAE nodes (T079): node -> cotangent on the MLP-output rows (for removal checks)
                     site_jac: list = []  # T077: real-MLP vs transcoder VJP of ∂J/∂y at each site (active set fixed)
                     for (s_, L), st in site_st.items():
                         tc = R(tcs[s_][L])
@@ -562,16 +563,30 @@ def main() -> None:
                         fidx, fact = acts[(s_, L)]
                         gp = gproj[(s_, L)]
                         here = allf[(allf.stream == s_) & (allf.layer == L) & (allf.node >= 0)]
+                        layer_ = (parts.lm.layers if s_ == "pre" else parts.ae.layers)[L]
+                        x0_ = fz_rec0[(s_, L)].detach()
+
+                        def mlp_vjp(cy: Any) -> Any:  # SAE: a cotangent on the MLP output → on its input x̃
+                            with torch.enable_grad():
+                                xd_ = x0_.clone().requires_grad_(True)
+                                return torch.autograd.grad((layer_.mlp(xd_)[0] * cy.to(xd_.device)).sum(), xd_)[0][0]
+
                         for v_, hv in here.groupby("node"):
                             pv = torch.tensor(hv.pos.to_numpy(), device=dev)
                             w = tc.W_enc[int(hv.feature.iloc[0])] * sc
-                            cot[v_] = ((s_, L), pv, (gp.to(dev)[pv, torch.tensor(hv.slot.to_numpy(), device=dev)][:, None]
-                                                     * w[None]).to(dev))
+                            rows_ = (gp.to(dev)[pv, torch.tensor(hv.slot.to_numpy(), device=dev)][:, None] * w[None]).to(dev)
+                            if tc.cfg.sae:
+                                full_ = torch.zeros(fidx.shape[0], rows_.shape[1], device=dev)
+                                full_[pv] = rows_
+                                cot_y[v_] = rows_
+                                rows_ = mlp_vjp(full_).to(dev)[pv]
+                            cot[v_] = ((s_, L), pv, rows_)
                         z = torch.zeros(fidx.shape[0], tc.cfg.n_feat, device=dev)
                         gpd, fidd = gp.to(dev), fidx.to(dev)
                         c_rest = (z.scatter(1, fidd, gpd * st["unsel"].to(dev)) @ tc.W_enc) * sc
                         c_all = (z.scatter(1, fidd, gpd) @ tc.W_enc) * sc
-                        layer_ = (parts.lm.layers if s_ == "pre" else parts.ae.layers)[L]
+                        if tc.cfg.sae:  # the SAE reads the MLP output: its responses pass through the MLP Jacobian
+                            c_rest, c_all = mlp_vjp(c_rest).to(dev), mlp_vjp(c_all).to(dev)
                         with torch.enable_grad():
                             xd = fz_rec0[(s_, L)].detach().clone().requires_grad_(True)
                             c_mlp = torch.autograd.grad((layer_.mlp(xd) * g_site[(s_, L)][None]).sum(), xd)[0][0]
@@ -707,8 +722,14 @@ def main() -> None:
                                 F(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(s_, sc_), record=rec)
                                 dx = (rec[key][0] - fz_rec0[key][0]).to(c.device)
                                 act_live = float((dx[pv.to(c.device)] * c).sum()) / sc_
+                                if t_ in cot_y:  # SAE target: its pre-activation moves through the real MLP
+                                    lay_ = (parts.lm.layers if key[0] == "pre" else parts.ae.layers)[key[1]]
+                                    x0r = fz_rec0[key][0][pv]
+                                    dy_ = lay_.mlp((x0r + dx[pv.to(c.device)].to(x0r.device))[None])[0] - lay_.mlp(x0r[None])[0]
+                                    act_live = float((dy_.to(c.device) * cot_y[t_]).sum()) / sc_
                                 edge_checks.append(dict(obs=oi, k=k, target=tname, src_stream=sel.stream[s_],
                                                         dst_stream=sel.stream[t_], src_layer=int(sel.layer[s_]),
+                                                        dst_sae=bool(t_ in cot_y),
                                                         dst_layer=int(sel.layer[t_]), scale=sc_, pred=-adj[t_, s_],
                                                         actual=act_live,
                                                         **({f"pred_{pn}": -A_[t_, s_] for pn, (A_, _D) in mparts.items()})))
