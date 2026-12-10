@@ -42,6 +42,7 @@ import os
 import sys
 import time
 from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -62,13 +63,15 @@ N_PRE_SITES = 17  # VLM layer 17's MLP output never reaches the action expert
 
 def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bool = False,
         prefix_in: Any = None, edit: dict | None = None, grad: dict | None = None, record: dict | None = None,
-        record_p: dict | None = None, det: tuple = ()) -> Any:
+        record_p: dict | None = None, det: tuple = (), skip: dict | None = None) -> Any:
     """π0.5 prefix + denoising step k from x_t.
 
     mlp="live": real MLPs; mlp="frozen": every MLP output is the recorded value fz.pre_mlp / fz.suf_mlp[k] (a
     constant). fix_suf: action-expert attention patterns frozen to fz.suf_P[k]. edit: {("pre"|"suf", L): fn(y)}.
     grad: receives a zero leaf added to every MLP output (keys ("pre", L), ("suf", L)). record: MLP inputs x̃.
     record_p: action-expert attention probabilities per layer.
+    skip: {("pre"|"suf", L): (W_eff, x̃₀)} skip transcoders (T077): with mlp="frozen" the MLP output becomes
+    frozen + (x̃ − x̃₀) W_effᵀ, i.e. the skip map stays live and linear (paths through it are edges).
     det: stop gradients (values unchanged) through "suf_p" (action-expert attention probabilities), "pre_p" (VLM
     attention probabilities), "rms" (every RMSNorm scale).
     """
@@ -103,6 +106,8 @@ def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bo
         if record is not None:
             record[("pre", i)] = xt
         y = layer.mlp(xt) if mlp == "live" else fz.pre_mlp[i]
+        if mlp != "live" and skip and ("pre", i) in skip:
+            y = y + (xt - skip[("pre", i)][1]) @ skip[("pre", i)][0].T
         if ("pre", i) in edit:
             y = edit[("pre", i)](y)
         if grad is not None:
@@ -139,6 +144,8 @@ def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bo
         if record is not None:
             record[("suf", i)] = xt
         y = layer.mlp(xt) if mlp == "live" else fz.suf_mlp[k][i]
+        if mlp != "live" and skip and ("suf", i) in skip:
+            y = y + (xt - skip[("suf", i)][1]) @ skip[("suf", i)][0].T
         if ("suf", i) in edit:
             y = edit[("suf", i)](y)
         if grad is not None:
@@ -203,6 +210,8 @@ def main() -> None:
                     "observations (npz of image / image2 / state per policy call) with a given sentence (T076)")
     ap.add_argument("--wire-axes", default="", help="npz o<obs> -> (50, 7) unit direction for target 'axis': "
                     "J = -<v[:, :7], U> (+ = the action moves along U)")
+    ap.add_argument("--check-scales", default="1", help="removal sizes α for the edge / output checks (T077): the "
+                    "source is scaled by (1 − α); prediction = α · first-order edge")
     ap.add_argument("--tc-device", default="gpu", choices=("gpu", "cpu"),
                     help="cpu: transcoders live on the CPU and are moved to the model GPU one site at a time")
     args = ap.parse_args()
@@ -230,6 +239,7 @@ def main() -> None:
     tg_all["close@exec"] = lambda v: -v[:10, 6].mean()  # velocity ≈ noise − action: + = toward closing (T073)
     tnames = args.targets.split(",")
     steps = [int(s) for s in args.steps.split(",")]
+    scales = [float(s) for s in args.check_scales.split(",")]
     axes = np.load(args.wire_axes) if args.wire_axes else None
     if args.wire:
         obs_tab = pd.read_csv(args.wire).set_index("obs")
@@ -343,9 +353,12 @@ def main() -> None:
                 x_k = fz.x[k]
                 with torch.no_grad():  # exactness of the re-implementation
                     ex_live = float((fwd(parts, fz, k, x_k)[0] - fz.v[k][0]).abs().max())
-                    ex_froz = float((fwd(parts, fz, k, x_k, mlp="frozen")[0] - fz.v[k][0]).abs().max())
                     fz_rec0: dict = {}
                     fwd(parts, fz, k, x_k, mlp="frozen", record=fz_rec0)
+                    SK = {(s_, L): ((R(tcs[s_][L]).W_skip / tcs[s_][L].x_sd[None]).to("cuda:0"), fz_rec0[(s_, L)])
+                          for s_ in ("pre", "suf") for L in tcs[s_] if tcs[s_][L].cfg.skip and (s_, L) in fz_rec0}
+                    F = partial(fwd, skip=SK)
+                    ex_froz = float((F(parts, fz, k, x_k, mlp="frozen")[0] - fz.v[k][0]).abs().max())
                 for tname in tnames:
                     fn = tg_all[tname]
                     tt = time.time()
@@ -478,6 +491,7 @@ def main() -> None:
                         return sc
 
                     cot: dict = {}  # node -> (site, positions tensor | None, cotangent on x̃ rows)
+                    site_jac: list = []  # T077: real-MLP vs transcoder VJP of ∂J/∂y at each site (active set fixed)
                     for (s_, L), st in site_st.items():
                         tc = R(tcs[s_][L])
                         dev = tc.W_enc.device
@@ -498,8 +512,18 @@ def main() -> None:
                         with torch.enable_grad():
                             xd = fz_rec0[(s_, L)].detach().clone().requires_grad_(True)
                             c_mlp = torch.autograd.grad((layer_.mlp(xd) * g_site[(s_, L)][None]).sum(), xd)[0][0]
+                        if tc.cfg.skip:  # the skip map's VJP: its paths stay live in the frozen model
+                            c_all = c_all + (g_site[(s_, L)].to(dev) @ tc.W_skip) / tc.x_sd
                         cot[st["rest"]] = ((s_, L), None, c_rest)
                         cot[st["err"]] = ((s_, L), None, c_mlp.to(dev) - c_all)
+                        cm_ = c_mlp.to(dev)
+                        cs_, ts_ = cm_ * tc.x_sd, c_all * tc.x_sd  # per unit of typical input variation
+                        site_jac.append(dict(stream=s_, layer=L, n_mlp=float(cm_.norm()), n_tc=float(c_all.norm()),
+                                             n_err=float((cm_ - c_all).norm()),
+                                             cos=float((cm_ * c_all).sum() / (cm_.norm() * c_all.norm() + 1e-30)),
+                                             s_mlp=float(cs_.norm()), s_tc=float(ts_.norm()), s_err=float((cs_ - ts_).norm()),
+                                             s_cos=float((cs_ * ts_).sum() / (cs_.norm() * ts_.norm() + 1e-30)),
+                                             n_y=float(g_site[(s_, L)].norm())))
                     del z, c_rest, c_all
 
                     # ---------------- direct edges in the MLP-frozen real model
@@ -510,7 +534,7 @@ def main() -> None:
                         pin = fz.prefix_embs.clone().requires_grad_(True)
                         xin = x_k.clone().requires_grad_(True)
                         with torch.enable_grad():
-                            v = fwd(parts, fz, k, xin, mlp="frozen", det=det, prefix_in=pin, grad=dl, record=rec)[0]
+                            v = F(parts, fz, k, xin, mlp="frozen", det=det, prefix_in=pin, grad=dl, record=rec)[0]
                             lk = list(dl)
                             leaf_list = [dl[kk] for kk in lk] + [pin, xin]
 
@@ -591,7 +615,7 @@ def main() -> None:
                     compl = {kk: float(mass[tk == kk].sum() / mass.sum()) for kk in ("out", "feat", "err", "rest")}
 
                     # ---------------- checks by actual removal in the MLP-frozen real model
-                    def removal_edit(i_: int) -> dict:
+                    def removal_edit(i_: int, scale: float = 1.0) -> dict:
                         r = sel.loc[i_]
                         hv = allf[allf.node == i_]
                         vec = tcs[r.stream][int(r.layer)].W_dec[int(r.feature)].to("cuda:0")
@@ -600,7 +624,7 @@ def main() -> None:
 
                         def f(y: Any) -> Any:
                             y = y.clone()
-                            y[0, pv] = y[0, pv] - av[:, None] * vec[None]
+                            y[0, pv] = y[0, pv] - scale * av[:, None] * vec[None]
                             return y
 
                         return {(r.stream, int(r.layer)): f}
@@ -614,16 +638,23 @@ def main() -> None:
                                                                  replace=False)]
                     with torch.no_grad():
                         for t_, s_ in pick:
-                            rec = {}
-                            fwd(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(s_), record=rec)
                             key, pv, c = cot[t_]
-                            dx = (rec[key][0] - fz_rec0[key][0]).to(c.device)
-                            act_live = float((dx[pv.to(c.device)] * c).sum())
-                            edge_checks.append(dict(obs=oi, k=k, target=tname, src_stream=sel.stream[s_],
-                                                    dst_stream=sel.stream[t_], pred=-adj[t_, s_], actual=act_live))
+                            for sc_ in scales:
+                                rec = {}
+                                F(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(s_, sc_), record=rec)
+                                dx = (rec[key][0] - fz_rec0[key][0]).to(c.device)
+                                act_live = float((dx[pv.to(c.device)] * c).sum()) / sc_
+                                edge_checks.append(dict(obs=oi, k=k, target=tname, src_stream=sel.stream[s_],
+                                                        dst_stream=sel.stream[t_], src_layer=int(sel.layer[s_]),
+                                                        dst_layer=int(sel.layer[t_]), scale=sc_, pred=-adj[t_, s_],
+                                                        actual=act_live,
+                                                        **({f"pred_{pn}": -A_[t_, s_] for pn, (A_, _D) in mparts.items()})))
                             if args.mech and sel.stream[s_] == "pre" and sel.stream[t_] == "suf":
                                 rec = {}
-                                fwd(parts, fz, k, x_k, mlp="frozen", fix_suf=True, edit=removal_edit(s_), record=rec)
+                                F(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(s_), record=rec)
+                                act_live = float(((rec[key][0] - fz_rec0[key][0]).to(c.device)[pv.to(c.device)] * c).sum())
+                                rec = {}
+                                F(parts, fz, k, x_k, mlp="frozen", fix_suf=True, edit=removal_edit(s_), record=rec)
                                 dx = (rec[key][0] - fz_rec0[key][0]).to(c.device)
                                 mech_checks.append(dict(obs=oi, k=k, target=tname, kind="vlm>ae edge",
                                                         pred=-mparts["qk_ae"][0][t_, s_],
@@ -632,11 +663,13 @@ def main() -> None:
                         rnd = rng.choice(np.setdiff1d(feats, top_d), min(args.n_check // 2, len(feats) - len(top_d)),
                                          replace=False)
                         for i_ in [*top_d, *rnd]:
-                            dv = fwd(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(i_))[0] - fz.v[k][0]
-                            d_checks.append(dict(obs=oi, k=k, target=tname, stream=sel.stream[i_], pred=-D[i_],
-                                                 actual=float(fn(dv))))
+                            for sc_ in scales:
+                                dv = F(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(i_, sc_))[0] - fz.v[k][0]
+                                d_checks.append(dict(obs=oi, k=k, target=tname, stream=sel.stream[i_],
+                                                     layer=int(sel.layer[i_]), scale=sc_, pred=-D[i_],
+                                                     actual=float(fn(dv)) / sc_))
                             if args.mech and sel.stream[i_] == "pre":
-                                dvf = fwd(parts, fz, k, x_k, mlp="frozen", fix_suf=True, edit=removal_edit(i_))[0] \
+                                dvf = F(parts, fz, k, x_k, mlp="frozen", fix_suf=True, edit=removal_edit(i_))[0] \
                                     - fz.v[k][0]
                                 mech_checks.append(dict(obs=oi, k=k, target=tname, kind="vlm>out",
                                                         pred=-mparts["qk_ae"][1][i_],
@@ -647,7 +680,7 @@ def main() -> None:
                         vlm_f = np.nonzero(vlm_m)[0]
                         for i_ in vlm_f[np.argsort(-np.abs(te_real[vlm_f]))][: args.n_qk]:
                             rp: dict = {}
-                            fwd(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(i_), record_p=rp)
+                            F(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(i_), record_p=rp)
                             moves = []
                             for L_ in range(18):
                                 dp = (fz.suf_P[k][L_][0] - rp[L_][0]).mean(1)  # (heads, keys): presence − removed
@@ -738,7 +771,8 @@ def main() -> None:
                                                  np.abs(sum(D_ for _A, D_ in mparts.values()) - D).max()))
                         if mparts else None)
                     (out / "graphs" / f"o{oi}_k{k}_{tname}.json").write_text(json.dumps(
-                        dict(info=info, nodes=node_out, edges=edges_out, qk=qk_info, site_region=site_region), indent=0))
+                        dict(info=info, nodes=node_out, edges=edges_out, qk=qk_info, site_region=site_region,
+                             site_jac=site_jac), indent=0))
                     summary.append({kk: (json.dumps(vv) if isinstance(vv, dict) else vv) for kk, vv in info.items()})
                     del cot, site_st, gproj, g_site, gs, leaves, v, J, pin, xin
                     torch.cuda.empty_cache()
@@ -766,8 +800,9 @@ def main() -> None:
                 pearson=float(np.corrcoef(g.pred, g.actual)[0, 1]),
                 sign=float((np.sign(g.pred) == np.sign(g.actual)).mean()))), include_groups=False)
 
-        log("edge checks (MLP-frozen real model removal)\n" + chk(ec, ["src_stream", "dst_stream"]).round(3).to_string())
-        log("direct-to-output checks\n" + chk(dc, ["stream"]).round(3).to_string())
+        log("edge checks (MLP-frozen real model removal)\n" + chk(ec, ["k", "scale", "src_stream", "dst_stream"])
+            .round(3).to_string())
+        log("direct-to-output checks\n" + chk(dc, ["k", "scale", "stream"]).round(3).to_string())
         if mech_checks:
             log("QK (action-expert attention) part vs removal live − removal with AE attention fixed\n"
                 + chk(pd.DataFrame(mech_checks), ["kind"]).round(3).to_string())

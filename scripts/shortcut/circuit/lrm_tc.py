@@ -82,6 +82,9 @@ def freeze_tc(parts: Parts, fz: Frozen, pre: dict[int, Transcoder], suf: dict[in
         on = (vals > 0).reshape(b, n, -1) & valid[..., None].to(dev)  # padded positions: no feature nodes
         vals = vals * on.reshape(b * n, -1)
         y_hat = tc.decode(vals, idx).reshape(b, n, d).to(x.device)
+        if tc.cfg.skip:  # skip transcoder (T077): the error is what neither features nor the skip map carry
+            assert not tc.cfg.n_pos
+            y_hat = y_hat + tc.skip_out(x.reshape(-1, d).to(dev)).reshape(b, n, d).to(x.device)
         tf.pre_idx[L] = idx.reshape(b, n, -1)
         tf.pre_on[L] = on
         tf.pre_act[L] = vals.reshape(b, n, -1)
@@ -94,6 +97,8 @@ def freeze_tc(parts: Parts, fz: Frozen, pre: dict[int, Transcoder], suf: dict[in
             dev = tc.W_enc.device
             vals, idx, _ = tc.encode(x.reshape(-1, d).to(dev), _t_vec(fz, k, b * n, dev))
             y_hat = tc.decode(vals, idx).reshape(b, n, d).to(x.device)
+            if tc.cfg.skip:
+                y_hat = y_hat + tc.skip_out(x.reshape(-1, d).to(dev)).reshape(b, n, d).to(x.device)
             tf.suf_idx[(k, L)] = idx.reshape(b, n, -1)
             tf.suf_on[(k, L)] = (vals > 0).reshape(b, n, -1)
             tf.suf_act[(k, L)] = vals.reshape(b, n, -1)
