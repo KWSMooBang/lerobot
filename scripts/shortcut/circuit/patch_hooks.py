@@ -9,7 +9,8 @@ chosen activations are replaced by the source run's:
   layer, the second moment of the value difference Δv = v_src − v_tgt over the region positions (written at exit);
   "apply": false records without patching; "proj": <npz with U{L} (d × k_max)>, "k": k patches values with only
   the projection of Δv on the first k columns (v_tgt + Δv U Uᵀ); "proj_random": seed uses a random orthonormal
-  k-dim basis instead.
+  k-dim basis instead. "rotate": seed (T080, values) patches v_tgt + c·(v_src − v_tgt) Q with a fixed random
+  rotation Q of the head space per layer: the same per-token size of change, in a random direction.
 - mlp: the output of VLM MLP L at a token region, either whole ("mode": "out", T056) or only the N
   transcoder features whose source-target activation difference, summed over the region, is largest
   ("mode": "feat", "top": N; "pick": "random" = N random features among those that differ, seeded per call).
@@ -219,6 +220,10 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                         U = _basis(k, L, lay.values.shape[-1]).to(lay.values.device)
                         dv = slay.values.float() - lay.values.float()
                         new_v = (lay.values.float() + (dv @ U) @ U.T).to(lay.values.dtype)
+                    if "rotate" in k:  # T080 control: the same per-token change turned by a fixed random rotation
+                        Q = _rotation(int(k["rotate"]), L, lay.values.shape[-1]).to(lay.values.device)
+                        dv = slay.values.float() - lay.values.float()
+                        new_v = (lay.values.float() + c * (dv @ Q)).to(lay.values.dtype)
                     lay.values = torch.where(m, new_v, lay.values)
         rec.clear()
         for m in mlp + attn:
@@ -320,6 +325,18 @@ def _attn_hook(m: dict[str, Any], mode: dict[str, Any], st: dict[str, Any], stat
         return (new, *out[1:]) if isinstance(out, tuple) else new
 
     return hook
+
+
+_ROT: dict[tuple[int, int, int], Any] = {}
+
+
+def _rotation(seed: int, L: int, d: int) -> Any:
+    """A fixed random orthogonal d × d matrix per (seed, layer) (Haar: QR of a Gaussian, signs fixed)."""
+    if (seed, L, d) not in _ROT:
+        g = torch.Generator().manual_seed(seed * 100 + L)
+        q, r = torch.linalg.qr(torch.randn(d, d, generator=g))
+        _ROT[(seed, L, d)] = q * torch.sign(torch.diagonal(r))[None]
+    return _ROT[(seed, L, d)]
 
 
 def _basis(k: dict[str, Any], L: int, d: int) -> Any:
