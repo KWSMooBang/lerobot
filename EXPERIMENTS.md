@@ -415,6 +415,13 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - B1: 새 목표 2/60, B 과제 35/60, 처음 잡는 물체가 B 의 물체 (그릇) 로 바뀜 (g08 9/10, g15 8/10, g26 7/10).
 **판단**: keep — 목적지 code 쓰기 부족은 원인: 손목 12–14층 value 에 목적지 성분 (v_C − v_A) 을 한 배 더하면 반쯤 되던 조합이 다 됨 (g08 5 → 10, g26 7 → 10), 같은 크기 무작위 방향은 효과 없음, 반대 방향은 줄임. B 의 code 통째는 로봇이 B 의 물체를 잡게 함 → 손목 value 는 잡을 물체도 나르고 text 의 물체보다 우선 (T078 의 묶임을 행동으로 확인). 하류에 그 (물체, 놓을 곳) 동작이 없으면 (와인병 → plate · 그릇, 크림치즈 → stove 앞) 계획만 바뀜 (A 중단 · rack 으로); T043 의 잡는 순간 B 로 바꾸기가 되는 후보에서만 통함. g11 은 C − A 가 작아 바뀌지 않음. 한계: 후보 6 · 10 ep, 대조는 3 후보, 덧쓰기는 에피소드 내내, β = 3 은 오히려 나쁨 (g26 7). GPU 약 2.1 h.
 
+## T081 circuit tracing 21단계: VLM 12층 transcoder 30k step — 학습량을 늘리면 재구성 오차가 VLM 논문 수준으로 내려가나 (VGI-102 RTX 4090 GPU 0, 2026-12-11)
+- 코드 tc_train.py (chunk 마다 token · step 수 기록 추가). 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase21/ (README.md, run.sh, tc30k/, tc30k.log). 14:00–16:45 ≈ 2.75 GPU-h.
+- 질문: T049 VLM nMSE 0.24–0.41 vs VLM circuit tracing 논문 (arXiv 2602.20330, Gemma-3-4B-it) FVU 대부분 0.08–0.16 — 차이가 학습량 (step 약 3.3배, token 약 10배) 때문인가.
+- 설정: T049 와 같음 (VLM 12층, 32,768 feature, TopK 64, AuxK, Adam 2e-4, warmup 300 · 마지막 30% 감소, batch 4,096 token, 같은 평가 200 frame), 에피소드당 frame 40 → 150 (219,977 frame, 한 번 통과). frame 당 token 562.8 → 30,137 step, 1.24억 token (T049 약 9,170 step, 3,770만 token).
+- 평가 nMSE: 같은 step 에서 두 run 같은 곡선 (2,740 step 0.437 / 0.437, 5,480 0.415 / 0.417). 끝 T049 0.394 → T081 **0.371** (−6%); 외부 카메라 0.330 → 0.308, 손목 0.487 → 0.458, 문장 0.254 → 0.246. 학습률 유지 구간에서 step 2배마다 −0.01–0.02. 학습 nMSE 는 16k step 부터 0.30 근처에서 평평.
+**판단**: keep — 학습량 3.3배는 오차 6% 만 줄임 → 논문과의 2–3배 차이는 학습량으로 설명되지 않음 (T066 데이터 4.6배 −10% 와 같음). 학습 데이터에서도 0.30 에서 멈춰 사전 모양 (층별 TC, k 64) 의 한계; 같은 양의 MLP 출력 SAE (T079) 0.320 이 30k step TC 보다 나음. 한계: 층 · seed 하나, 늘린 frame 은 같은 에피소드라 다양성 거의 같음, 그래프 error 몫은 안 잼. next: 사람 결정 (k 키우기 / 층 간 transcoder / 그래프에 넣어 error 몫 확인).
+
 ## T060 DROID 준비: pi05_droid 로더 + DROID 앞 500 에피소드 (VGI-102 RTX 4090 GPU 0, 2026-12-07)
 - 코드 scripts/shortcut/droid/{droid_common.py (로더·frame 도구), download.py, norm_stats.json}. T017 (e4b9769f, 어느 branch 에도 없음) 의 DROID 입력 규약 (openpi norm stats q99+1e-6 = openpi quantile 산식, state·action 8차원, base = exterior_1_left, left_wrist = wrist_left, right_wrist 없음 → −1 + mask False, resize_with_pad 224) 을 옮김. e4b9769f 는 로컬 branch exp/sc-droid-keep 으로만 보존 (원격 push 안 함).
 - 체크포인트 lerobot/pi05_droid rev 72824c0a (로컬 HF 캐시). openpi JAX gs://openpi-assets/checkpoints/pi05_droid 12.4 GB → /data0/woosung/envs/openpi_cache (md5 전부 GCS 와 일치). 데이터 lerobot/droid_1.0.1 앞 500 에피소드 (meta 가 가리키는 파일만) → /data0/woosung/datasets/VLA-shortcut-exps/droid/droid_1.0.1, 3.0 GB, 영상까지 있는 에피소드 514개 / 153,300 frame.

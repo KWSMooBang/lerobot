@@ -355,6 +355,7 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
                     opt.step()
                     acc.append(mm["nmse"])
                 steps_done[u] += nb
+                row[f"{n}_tokens"], row[f"{n}_steps"] = int(x.shape[0]), nb  # per chunk (T081: step counts)
                 row[f"{n}_train_nmse"] = float(np.mean(acc))
                 row[f"{n}_dead"] = mm["dead_frac"]
                 row["lr"] = lr
