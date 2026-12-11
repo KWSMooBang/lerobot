@@ -23,7 +23,11 @@ Source prompt (T072): instead of "swap" (single-token word swaps, equal length),
 (any length; the source prefix runs with its own padding mask and positions). Only image regions (img / cam1 /
 cam2) can then be patched. kv "coef": c patches tgt + c·(src − tgt) instead of replacing (c = 1); c < 0 pushes
 the keys/values further from the source, e.g. c = 1 − α amplifies the given instruction's difference from the
-source α times.
+source α times. T084: a source_map value may be a list of instructions — the source prefixes then run as one batch
+(images repeated) and their keys/values are averaged (a reference that needs no knowledge of the scene's task,
+e.g. the suite's training instructions); "" gives a blank instruction ("Task: ,"). Only kv patches then.
+kv "pick": "nearest" (T084) uses, per sample, the one source whose values at the patch's layers × region are
+closest (squared L2) to the given instruction's, skipping a source whose text is the given instruction itself.
 Regions: word (positions whose token differs), text_other (other valid text tokens, <bos> included), text, img
 (image tokens), cam1 / cam2 (agentview / wrist image tokens, 256 each), all.
 
@@ -94,13 +98,17 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         assert r["region"] in REGIONS, r
         if src_map:
             assert r["region"] in ("img", "cam1", "cam2"), "source_map: text lengths differ, patch image regions only"
+    src_lists = {t: ([v] if isinstance(v, str) else list(v)) for t, v in src_map.items()}
+    n_src = max((len(v) for v in src_lists.values()), default=1)
+    assert all(len(v) == n_src for v in src_lists.values()), "source lists of one spec must have equal length"
+    assert n_src == 1 or not (resid or mlp or attn), "several sources (averaged): kv patches only"
     from lerobot.policies.common.vla_utils import make_att_2d_masks
     assert len({m["layer"] for m in mlp}) == len(mlp), "one mlp patch per layer"
     st: dict[str, Any] = {}
     stats: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     orig_embed, orig_fwd = model.embed_prefix, pwe.forward
 
-    def source_prompt(tokens: Any, masks: Any) -> tuple[Any, Any]:
+    def source_prompt(tokens: Any, masks: Any, j: int = 0) -> tuple[Any, Any]:
         src_tokens = torch.full_like(tokens, tk.pad_token_id)
         src_masks = torch.zeros_like(masks)
         for i in range(tokens.shape[0]):
@@ -109,7 +117,9 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             assert tk.encode(text, add_special_tokens=True) == ids, "prompt does not round-trip through the tokenizer"
             hits = [t for t in src_map if f"Task: {t}," in text]
             assert len(hits) == 1, f"no (or several) source_map instruction in {text!r}"
-            new = tk.encode(text.replace(f"Task: {hits[0]},", f"Task: {src_map[hits[0]]},", 1), add_special_tokens=True)
+            new = tk.encode(text.replace(f"Task: {hits[0]},", f"Task: {src_lists[hits[0]][j]},", 1),
+                            add_special_tokens=True)
+            st.setdefault("src_self", {})[(j, i)] = src_lists[hits[0]][j] == hits[0]
             assert len(new) <= tokens.shape[1], "source prompt too long"
             src_tokens[i, : len(new)] = torch.tensor(new, device=tokens.device)
             src_masks[i, : len(new)] = 1
@@ -118,8 +128,12 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
 
     def embed_wrapped(images: Any, img_masks: Any, tokens: Any, masks: Any, *a: Any, **kw: Any) -> Any:
         if src_map:
-            src_tokens, src_masks = source_prompt(tokens, masks)
+            srcs = [source_prompt(tokens, masks, j) for j in range(n_src)]  # batch row j·B + i: source j, sample i
+            src_tokens, src_masks = torch.cat([x[0] for x in srcs]), torch.cat([x[1] for x in srcs])
             o = orig_embed(images, img_masks, tokens, masks, *a, **kw)
+            if n_src > 1:
+                assert all(x is None for x in (*a, *kw.values())), "several sources: no state history inputs"
+                images, img_masks = [torch.cat([x] * n_src) for x in images], [torch.cat([x] * n_src) for x in img_masks]
             se, spad, satt = orig_embed(images, img_masks, src_tokens, src_masks, *a, **kw)[:3]
             st["src_embs"] = se
             m4 = model._prepare_attention_masks_4d(
@@ -188,10 +202,43 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         mode["m"] = "patch"
         out, cache = orig_fwd(*a, **kw)
         mode["m"] = None
+        src_avg: dict[int, Any] = {}
+
+        def src_layer(L: int) -> Any:  # the source cache of layer L, averaged over the sources
+            if n_src == 1:
+                return src_cache.layers[L]
+            if L not in src_avg:
+                sl = src_cache.layers[L]
+                avg = (lambda t: t.float().view(n_src, -1, *t.shape[1:]).mean(0).to(t.dtype))
+                src_avg[L] = type("SrcAvg", (), {"keys": avg(sl.keys), "values": avg(sl.values)})()
+            return src_avg[L]
+
+        def src_nearest(k: dict, m: Any) -> dict[int, Any]:  # per sample, the source closest to the target
+            b = m.shape[0]
+            dist = torch.zeros(n_src, b, device=m.device)
+            for L in k["layers"]:
+                sv = src_cache.layers[L].values.float().view(n_src, b, *cache.layers[L].values.shape[1:])
+                dv = (sv - cache.layers[L].values.float()[None]) * m[None]
+                dist += dv.pow(2).sum((2, 3, 4))
+            for (j, i), is_self in st["src_self"].items():
+                if is_self:
+                    dist[j, i] = float("inf")
+            jstar = dist.argmin(0)  # (b,)
+            for j in jstar.tolist():
+                stats[f"pick L{min(k['layers'])}-{max(k['layers'])} {k['region']}"][f"j{j}"] += 1
+            rows = jstar * b + torch.arange(b, device=m.device)
+            out_l = {}
+            for L in k["layers"]:
+                sl = src_cache.layers[L]
+                out_l[L] = type("SrcPick", (), {"keys": sl.keys[rows], "values": sl.values[rows]})()
+            return out_l
+
         for k in kv:
             m = st["regions"][k["region"]][:, None, :, None]  # (B, 1, Lp, 1) over (B, heads, Lp, d)
+            near = src_nearest(k, m) if (n_src > 1 and k.get("pick") == "nearest") else None
             for L in k["layers"]:
-                lay, slay = cache.layers[L], src_cache.layers[L]
+                lay = cache.layers[L]
+                slay = near[L] if near is not None else src_layer(L)
                 s = stats[f"kv L{min(k['layers'])}-{max(k['layers'])} {k['region']}"]
                 s["calls"] += 1
                 s["diff_norm"] += float(((slay.keys - lay.keys).float().norm(dim=-1) * m[..., 0]).sum())
