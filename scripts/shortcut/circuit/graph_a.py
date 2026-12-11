@@ -12,14 +12,14 @@ Node effect   TE_u = first-order contribution of u to J through the real model (
               a_u W_dec[u] · ∂J/∂y   (error: Σ ε · ∂J/∂y, inputs: e · ∂J/∂e)
 Direct edges  in the "MLP-frozen" real model (attention + RMSNorm live, every MLP output held at its value, so a
               path through an MLP must go through that MLP's nodes):
-              w(u→v) = (source vector of u) · ∂s_v/∂(u's slot), where the target scalar s_v is
-                feature v:  its encoder pre-activation a_v(x̃)
-                error:      Σ_p g·mlp(x̃)[p] − Σ_{p,slot} a(x̃)·g_proj   (g = ∂J/∂y real; the MLP response the
-                            transcoder misses, already projected on J)
+              w(u→v) = (source vector of u) · ∂s_v/∂(u's slot), where the target scalar s_v is in units of J
+              (g = ∂J/∂y real, held constant; g_proj[p] = W_dec[v] · g[p], the per-unit effect of v on J):
+                feature v:  Σ_{p∈v} g_proj[p] · a_v(x̃_p)   (= TE_v at the current point)
+                error:      Σ_p g·mlp(x̃)[p] − Σ_{p,slot} a(x̃)·g_proj   (the MLP response the transcoder misses)
                 rest:       Σ_{unselected} a(x̃)·g_proj
               D(u) = direct effect on J (MLP-frozen) — edge to the output
-Graph effect  T_g(u) = D(u) + Σ_feat w(u→v) T_g(v)/a_v + Σ_agg w(u→e)  (topological order). Splitting the total
-              derivative at the first MLP a path meets makes T_g ≡ TE exactly (identity check). "Explained" = the
+Graph effect  T_g(u) = D(u) + Σ_v w(u→v)  (all edges in J units). Splitting the total derivative at the first MLP
+              a path meets makes T_g ≡ TE exactly (identity check). "Explained" = the
               same recursion through feature nodes only (error/rest per-unit effect set to 0): the share of each node's
               real effect carried by paths through selected, interpretable features.
 Mechanism split (--mech, T073): every direct edge and D is also computed with gradients stopped through
