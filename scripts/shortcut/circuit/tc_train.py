@@ -153,7 +153,8 @@ def main() -> None:
     ap.add_argument("--variants", default="",
                     help="T070: several transcoders per layer from one collection pass, 'name:opt,opt;name:…' with "
                          "opts skip | x2 | x4 (dictionary size) | seed<N> (T075: init seed only, same frames and "
-                         "order as --seed) | sae (T079: TopK SAE on the MLP output); each goes to <out>/<name>/<layer>")
+                         "order as --seed) | sae (T079: TopK SAE on the MLP output) | k<N> (T082: TopK k instead of --k); "
+                         "each goes to <out>/<name>/<layer>")
     ap.add_argument("--out-root", default=os.environ.get("SC_OUT_ROOT", "/outputs/VLA-shortcut-exps"))
     ap.add_argument("--data", default="libero", choices=["libero", "droid"])
     ap.add_argument("--droid-train", default="0-19999", help="droid: training episode range a-b")
@@ -304,7 +305,8 @@ def train_group_loop(args: Any, out: Path, policy: Any, pre: Any, train_frames: 
         for L, _n, vn, vo in units:
             n_pos = 1024 if (args.center_pos and fam == "pg") else 0
             mult = 4 if "x4" in vo else (2 if "x2" in vo else 1)
-            cfg = TCConfig(d_model, d_model, args.expansion * d_model * mult, args.k, film=(fam == "ae"), n_pos=n_pos,
+            k_ = next((int(o[1:]) for o in vo if o[:1] == "k" and o[1:].isdigit()), args.k)  # T082: k<N>
+            cfg = TCConfig(d_model, d_model, args.expansion * d_model * mult, k_, film=(fam == "ae"), n_pos=n_pos,
                            skip="skip" in vo, sae="sae" in vo)
             assert not (cfg.sae and (cfg.film or cfg.skip)), "sae: VLM only, no skip"
             u = (L, vn)

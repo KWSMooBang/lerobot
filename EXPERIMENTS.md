@@ -422,6 +422,13 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - 평가 nMSE: 같은 step 에서 두 run 같은 곡선 (2,740 step 0.437 / 0.437, 5,480 0.415 / 0.417). 끝 T049 0.394 → T081 **0.371** (−6%); 외부 카메라 0.330 → 0.308, 손목 0.487 → 0.458, 문장 0.254 → 0.246. 학습률 유지 구간에서 step 2배마다 −0.01–0.02. 학습 nMSE 는 16k step 부터 0.30 근처에서 평평.
 **판단**: keep — 학습량 3.3배는 오차 6% 만 줄임 → 논문과의 2–3배 차이는 학습량으로 설명되지 않음 (T066 데이터 4.6배 −10% 와 같음). 학습 데이터에서도 0.30 에서 멈춰 사전 모양 (층별 TC, k 64) 의 한계; 같은 양의 MLP 출력 SAE (T079) 0.320 이 30k step TC 보다 나음. 한계: 층 · seed 하나, 늘린 frame 은 같은 에피소드라 다양성 거의 같음, 그래프 error 몫은 안 잼. next: 사람 결정 (k 키우기 / 층 간 transcoder / 그래프에 넣어 error 몫 확인).
 
+## T082 circuit tracing 22단계: VLM 12층 transcoder TopK k 키우기 — k 2배마다 오차 0.024 감소 (VGI-102 RTX 4090 GPU 0, 2026-12-11)
+- 코드 tc_train.py (`--variants` 에 `k<N>`: 변형마다 TopK k). 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase22/ (README.md, run.sh, k/, k.log). GPU 0 이 다른 세션 작업에 잡혀 대기 후 17:21–18:39 ≈ 1.3 GPU-h.
+- 질문: 학습량 3.3배 (T081) 는 오차 6% 만 줄임 → 한 token 에 켜지는 feature 수 k 를 키우면 오차 바닥이 내려가나.
+- 설정: T049 와 같음 (VLM 12층, 32,768 feature, AuxK, Adam 2e-4, batch 4,096 token, 66,920 frame 한 번 통과 ≈ 9,200 step, 같은 평가 200 frame), k = 128 · 256 · 512 를 한 번의 수집으로 함께 학습. 기준 k 64 = T049 pg12.
+- 평가 nMSE (전체 / 외부 / 손목 / 문장): k64 0.394 / 0.330 / 0.487 / 0.254, k128 0.370 / 0.307 / 0.458 / 0.246, k256 0.346 / 0.283 / 0.429 / 0.243, k512 **0.322** / 0.260 / 0.400 / 0.237. k 2배마다 −0.024 (거의 일정), 이미지 token 이 주로 감소 (문장 −7%). k128 = 30k step (T081 0.371). 학습 nMSE 바닥도 같은 폭 (chunk 29: 0.327 → 0.272). 최종 dead 0.
+**판단**: keep — k 2배 ≈ 학습량 3.3배 효과지만 2배당 0.024 라 논문 (k 48 에서 FVU 0.08–0.16) 과의 차이는 k 로도 설명 안 됨. transcoder 는 k 512 에서야 같은 출력의 k 64 SAE (T079 0.320) 와 같아짐 → 어려운 것은 입력→출력 예측 (MLP 계산). k 는 그래프 노드 수라 해석용으로는 나쁜 교환. 한계: 층 · seed 하나, 그래프 · open-loop 영향 안 잼. next: 층 간 transcoder (T083, 진행 중).
+
 ## T060 DROID 준비: pi05_droid 로더 + DROID 앞 500 에피소드 (VGI-102 RTX 4090 GPU 0, 2026-12-07)
 - 코드 scripts/shortcut/droid/{droid_common.py (로더·frame 도구), download.py, norm_stats.json}. T017 (e4b9769f, 어느 branch 에도 없음) 의 DROID 입력 규약 (openpi norm stats q99+1e-6 = openpi quantile 산식, state·action 8차원, base = exterior_1_left, left_wrist = wrist_left, right_wrist 없음 → −1 + mask False, resize_with_pad 224) 을 옮김. e4b9769f 는 로컬 branch exp/sc-droid-keep 으로만 보존 (원격 push 안 함).
 - 체크포인트 lerobot/pi05_droid rev 72824c0a (로컬 HF 캐시). openpi JAX gs://openpi-assets/checkpoints/pi05_droid 12.4 GB → /data0/woosung/envs/openpi_cache (md5 전부 GCS 와 일치). 데이터 lerobot/droid_1.0.1 앞 500 에피소드 (meta 가 가리키는 파일만) → /data0/woosung/datasets/VLA-shortcut-exps/droid/droid_1.0.1, 3.0 GB, 영상까지 있는 에피소드 514개 / 153,300 frame.
