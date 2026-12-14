@@ -4,6 +4,7 @@ Every check compares action chunks that must be bit-identical:
   self       source = the given instruction, kv all layers × all              == A
   eq_kv_all  source of the same token count, kv all × all                     == B
   eq_resid0  same count, resid L0 at "word" (and at "instr")                  == B
+  fw_resid0  same count, first word differs, resid L0 at "instr"             == B_FW
   ne_kv_all  source of another token count, kv all × all (source text mask)   == B
   ne_txt_img another count, kv text × all layers + kv img × all layers        == B
   steps_all  kv all × all with kv_steps = every denoising step                == B
@@ -31,6 +32,7 @@ os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
 A = "put the bowl on the stove"
 B_EQ = "put the bowl on the plate"
 B_NE = "put the bowl on top of the cabinet"
+B_FW = "push the bowl on the stove"  # same count, first word differs
 
 
 def main() -> None:
@@ -75,13 +77,14 @@ def main() -> None:
 
     L = list(range(18))
     allkv = [{"layers": L, "region": "all"}]
-    ref = {"A": act(A), "B_EQ": act(B_EQ), "B_NE": act(B_NE)}
+    ref = {"A": act(A), "B_EQ": act(B_EQ), "B_NE": act(B_NE), "B_FW": act(B_FW)}
     ph.CALL_STATE.update(step=40, grasped=False)
     checks = {
         "self": (A, {"source_map": {A: A}, "kv": allkv}, "A"),
         "eq_kv_all": (A, {"source_map": {A: B_EQ}, "kv": allkv}, "B_EQ"),
         "eq_resid0_word": (A, {"source_map": {A: B_EQ}, "resid": [{"layer": 0, "region": "word"}]}, "B_EQ"),
         "eq_resid0_instr": (A, {"source_map": {A: B_EQ}, "resid": [{"layer": 0, "region": "instr"}]}, "B_EQ"),
+        "fw_resid0_instr": (A, {"source_map": {A: B_FW}, "resid": [{"layer": 0, "region": "instr"}]}, "B_FW"),
         "ne_kv_all": (A, {"source_map": {A: B_NE}, "kv": allkv}, "B_NE"),
         "ne_txt_img": (A, {"source_map": {A: B_NE}, "kv": [{"layers": L, "region": "text"},
                                                           {"layers": L, "region": "img"}]}, "B_NE"),

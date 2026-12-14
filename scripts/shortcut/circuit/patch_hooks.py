@@ -108,7 +108,8 @@ def _instr_mask(tk: Any, tokens: Any, masks: Any) -> Any:
         offs = tk(text, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
         assert len(offs) == len(ids) - 1, "instruction span: tokenisation differs from the prompt"
         for j, (a, b) in enumerate(offs):
-            if a >= s and b <= e and b > a:
+            # a token overlapping the span with a visible character ("▁open" starts at the space before "open")
+            if b > s and a < e and text[max(a, s) : min(b, e)].strip():
                 out[i, 1 + j] = True
         assert out[i].any(), f"no instruction tokens in {text!r}"
     return out
