@@ -448,11 +448,24 @@ def run_episode(
     obs = ep.reset()
     t_policy = 0.0
     done = ep.done
+    # SC_WIRE=1 (T085): keep the observation of every policy call as the processor got it (after env_pre),
+    # images as uint8 HWC, so an open-loop graph can replay the exact call (graph_a.py --wire)
+    wire: dict[str, list] | None = {"image": [], "image2": [], "state": [], "t": []} if os.environ.get(
+        "SC_WIRE"
+    ) else None
+    n_step = 0
     while not done:
         tic = time.perf_counter()
         batch = preprocess_observation(_batchify(obs))
         batch["task"] = [v.instruction]
-        batch = pre(env_pre(batch))
+        batch = env_pre(batch)
+        if wire is not None and len(getattr(policy, "_action_queue", ())) == 0:
+            for key, name in (("observation.images.image", "image"), ("observation.images.image2", "image2")):
+                im = batch[key][0].detach().float().cpu()
+                wire[name].append((im * 255).round().clamp(0, 255).to(torch.uint8).permute(1, 2, 0).numpy())
+            wire["state"].append(batch["observation.state"][0].detach().float().cpu().numpy())
+            wire["t"].append(n_step)
+        batch = pre(batch)
         with torch.inference_mode():
             action = policy.select_action(batch)
         action = env_post({ACTION: post(action)})[ACTION]
@@ -460,7 +473,11 @@ def run_episode(
         t_policy += time.perf_counter() - tic
         done = ep.step(a)
         obs = ep.obs
-    return ep.result(t_policy)
+        n_step += 1
+    res = ep.result(t_policy)
+    if wire is not None:
+        res["wire"] = {kk: np.stack(vv) for kk, vv in wire.items()}
+    return res
 
 
 def write_video(path: Path, frames: list[np.ndarray]) -> None:
@@ -960,6 +977,8 @@ def main(argv: list[str] | None = None) -> None:
                 )
                 rel = video_relpath(args.suite, task_id, v.condition, v.variant, init_idx, args.repeat_idx)
                 steps_file, video_file = save_episode(out, rel, res, rec_video)
+                if "wire" in res:
+                    save_npz(out / "wire" / f"{rel}.npz", res.pop("wire"))
                 rec = episode_record(
                     run, task_id, v, init_idx, ep_seed, res, steps_file, video_file, time.time() - t0
                 )

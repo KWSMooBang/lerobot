@@ -55,7 +55,7 @@ os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
 
 import numpy as np  # noqa: E402
 
-from phase2b import TC_ROOT, spearman, targets  # noqa: E402
+from phase2b import DIMS, TC_ROOT, spearman, targets  # noqa: E402
 
 P2B = "/outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase2b/run1"
 N_PRE_SITES = 17  # VLM layer 17's MLP output never reaches the action expert
@@ -63,8 +63,13 @@ N_PRE_SITES = 17  # VLM layer 17's MLP output never reaches the action expert
 
 def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bool = False,
         prefix_in: Any = None, edit: dict | None = None, grad: dict | None = None, record: dict | None = None,
-        record_p: dict | None = None, det: tuple = (), skip: dict | None = None, kv: dict | None = None) -> Any:
+        record_p: dict | None = None, det: tuple = (), skip: dict | None = None, kv: dict | None = None,
+        chain: bool = False) -> Any:
     """π0.5 prefix + denoising step k from x_t.
+
+    chain (T085): x_t is the initial noise x_0 and every denoising step runs from it (x ← x + dt · v, gradients
+    flow through x); the final action chunk x_N is returned. Action-expert site keys become ("suf", step · 18 + L)
+    (edit / grad / record / skip / record_p), so each step's MLPs are separate sites; k is ignored.
 
     mlp="live": real MLPs; mlp="frozen": every MLP output is the recorded value fz.pre_mlp / fz.suf_mlp[k] (a
     constant). fix_suf: action-expert attention patterns frozen to fz.suf_P[k]. edit: {("pre"|"suf", L): fn(y)}.
@@ -128,47 +133,58 @@ def fwd(parts: Any, fz: Any, k: int, x_t: Any, *, mlp: str = "live", fix_suf: bo
             grad[("pre", i)] = d
             y = y + d
         h = h + y
-    b = x_t.shape[0]
-    t = torch.full((b,), fz.times[k], dtype=torch.float32, device=x_t.device)
-    suf_embs, suf_pad, suf_att, cond = parts.embed_suffix(x_t, t)
-    mask4d, pos = suffix_masks(fz.prefix_pad, suf_pad, suf_att)
-    h = suf_embs.float()
-    cos, sin = ae.rotary_emb(h, pos)
-    for i, layer in enumerate(ae.layers):
-        att = layer.self_attn
-        m1 = _modulation(layer.input_layernorm, cond)
-        xx = _norm_ada(h, inv(h, layer.input_layernorm.eps), m1)
-        q, kk, vv = (_heads(pj, xx, att.head_dim) for pj in (att.q_proj, att.k_proj, att.v_proj))
-        q, kk = apply_rotary_pos_emb(q, kk, cos, sin)
-        vall = repeat_kv(torch.cat([vs[i], vv], dim=2), att.num_key_value_groups)
-        if fix_suf:
-            p = fz.suf_P[k][i]
-        else:
-            kall = repeat_kv(torch.cat([ks[i], kk], dim=2), att.num_key_value_groups)
-            p = torch.softmax(torch.matmul(q, kall.transpose(2, 3)) * att.scaling + mask4d, dim=-1,
-                              dtype=torch.float32)
-            if "suf_p" in det:
-                p = p.detach()
-        if record_p is not None:
-            record_p[i] = p
-        h = h + att.o_proj(_merge(torch.matmul(p, vall))) * m1[2]
-        m2 = _modulation(layer.post_attention_layernorm, cond)
-        xt = _norm_ada(h, inv(h, layer.post_attention_layernorm.eps), m2)
-        if record is not None:
-            record[("suf", i)] = xt
-        y = layer.mlp(xt) if mlp == "live" else fz.suf_mlp[k][i]
-        if mlp != "live" and skip and ("suf", i) in skip:
-            y = y + (xt - skip[("suf", i)][1]) @ skip[("suf", i)][0].T
-        if ("suf", i) in edit:
-            y = edit[("suf", i)](y)
-        if grad is not None:
-            d = torch.zeros_like(y, requires_grad=True)
-            grad[("suf", i)] = d
-            y = y + d
-        h = h + y * m2[2]
-    mf = _modulation(ae.norm, cond)
-    out = _norm_ada(h, inv(h, ae.norm.eps), mf)[:, -parts.chunk_size :]
-    return parts.action_out_proj(out.float())
+
+    def step(kk: int, x_in: Any, off: int) -> Any:
+        """one denoising step kk of the action expert from x_in; site keys ("suf", off + L)."""
+        b = x_in.shape[0]
+        t = torch.full((b,), fz.times[kk], dtype=torch.float32, device=x_in.device)
+        suf_embs, suf_pad, suf_att, cond = parts.embed_suffix(x_in, t)
+        mask4d, pos = suffix_masks(fz.prefix_pad, suf_pad, suf_att)
+        h = suf_embs.float()
+        cos, sin = ae.rotary_emb(h, pos)
+        for i, layer in enumerate(ae.layers):
+            key = ("suf", off + i)
+            att = layer.self_attn
+            m1 = _modulation(layer.input_layernorm, cond)
+            xx = _norm_ada(h, inv(h, layer.input_layernorm.eps), m1)
+            q, kq, vv = (_heads(pj, xx, att.head_dim) for pj in (att.q_proj, att.k_proj, att.v_proj))
+            q, kq = apply_rotary_pos_emb(q, kq, cos, sin)
+            vall = repeat_kv(torch.cat([vs[i], vv], dim=2), att.num_key_value_groups)
+            if fix_suf:
+                p = fz.suf_P[kk][i]
+            else:
+                kall = repeat_kv(torch.cat([ks[i], kq], dim=2), att.num_key_value_groups)
+                p = torch.softmax(torch.matmul(q, kall.transpose(2, 3)) * att.scaling + mask4d, dim=-1,
+                                  dtype=torch.float32)
+                if "suf_p" in det:
+                    p = p.detach()
+            if record_p is not None:
+                record_p[off + i] = p
+            h = h + att.o_proj(_merge(torch.matmul(p, vall))) * m1[2]
+            m2 = _modulation(layer.post_attention_layernorm, cond)
+            xt = _norm_ada(h, inv(h, layer.post_attention_layernorm.eps), m2)
+            if record is not None:
+                record[key] = xt
+            y = layer.mlp(xt) if mlp == "live" else fz.suf_mlp[kk][i]
+            if mlp != "live" and skip and key in skip:
+                y = y + (xt - skip[key][1]) @ skip[key][0].T
+            if key in edit:
+                y = edit[key](y)
+            if grad is not None:
+                d = torch.zeros_like(y, requires_grad=True)
+                grad[key] = d
+                y = y + d
+            h = h + y * m2[2]
+        mf = _modulation(ae.norm, cond)
+        out = _norm_ada(h, inv(h, ae.norm.eps), mf)[:, -parts.chunk_size :]
+        return parts.action_out_proj(out.float())
+
+    if not chain:
+        return step(k, x_t, 0)
+    x = x_t
+    for kk in range(len(fz.times)):
+        x = x + fz.dt * step(kk, x, kk * len(ae.layers))
+    return x
 
 
 def prune(adj: np.ndarray, out_row: np.ndarray, cand: np.ndarray, node_frac: float = 0.8,
@@ -203,7 +219,8 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--p2b", default=P2B, help="phase2b run dir (observations)")
     ap.add_argument("--obs", default="0,3,6,9", help="phase2b observation ids (one per suite by default)")
-    ap.add_argument("--steps", default="0")
+    ap.add_argument("--steps", default="0", help="denoising steps; 'f' = the final action chunk through all steps "
+                    "(T085 chain graph: J on x_N, gradients through every step)")
     ap.add_argument("--targets", default="grip@mean,z@mean")
     ap.add_argument("--n-feat", type=int, default=500)
     ap.add_argument("--group", choices=("region", "pos"), default="region",
@@ -229,6 +246,10 @@ def main() -> None:
                     "= wrist image tokens at VLM layers 12–14): target J = Σ ⟨v, d⟩ with d = unit(mean v_B − v_A) of "
                     "the wire columns instr_a / instr_b ('|'-separated B sentences) on the same observation; the "
                     "graph covers VLM sites below the last layer and the inputs only")
+    ap.add_argument("--out-per-obs", action="store_true",
+                    help="each observation's files go to <out>/o<obs:03d>/ (one process, several observations)")
+    ap.add_argument("--save-te", type=int, default=0, help="T085: keep the top-N feature groups' TE per stream (VLM, "
+                    "action expert) of every graph (te/<graph>.npz)")
     ap.add_argument("--tc-device", default="gpu", choices=("gpu", "cpu"),
                     help="cpu: transcoders live on the CPU and are moved to the model GPU one site at a time")
     args = ap.parse_args()
@@ -264,8 +285,14 @@ def main() -> None:
     tg_all = {n: fn for n, _, fn in targets()}
     tg_all["close@exec"] = lambda v: -v[:10, 6].mean()  # velocity ≈ noise − action: + = toward closing (T073)
     tg_all["kv"] = lambda v: v.sum()  # T078: fwd already returns [[J]]
+    # T085: the executed part (the first 10 of 50 chunk positions, --n-action-steps 10 in run_eval). Per step k the
+    # velocity with the sign flipped (+ = the action grows: x ← x − 0.1 v); on the chain graph the final action itself
+    tg_chain: dict = {}
+    for dn_, d_ in DIMS.items():
+        tg_all[f"{dn_}@exec"] = lambda v, d_=d_: -v[:10, d_].mean()
+        tg_chain[f"{dn_}@exec"] = lambda a, d_=d_: a[:10, d_].mean()
     tnames = args.targets.split(",")
-    steps = [int(s) for s in args.steps.split(",")]
+    steps = [-1 if s == "f" else int(s) for s in args.steps.split(",")]
     scales = [float(s) for s in args.check_scales.split(",")]
     axes = np.load(args.wire_axes) if args.wire_axes else None
     if args.wire:
@@ -298,9 +325,31 @@ def main() -> None:
         model.to(torch.float32)
         model.paligemma_with_expert.precision = torch.float32
         model.requires_grad_(False)
+        # GPU memory (T085 chain graphs): both lm_heads are never used here, and the vision tower / token embedding
+        # only inside embed_prefix, so they live on the CPU outside it (embed_tokens is a separate copy of lm_head)
+        pw = model.paligemma_with_expert
+        for mod_ in (pw.paligemma.lm_head, getattr(pw.gemma_expert, "lm_head", None)):
+            if mod_ is not None:
+                mod_.to("cpu")
+        emb_mods = [pw.paligemma.model.vision_tower, pw.paligemma.model.language_model.embed_tokens]
+
+        def embed_prefix(*a_: Any) -> Any:
+            for mod_ in emb_mods:
+                mod_.to("cuda:0")
+            # _preprocess_images puts images on the first parameter's device (the vision tower, parked on the CPU)
+            a_ = tuple([t_.to("cuda:0") for t_ in x_] if isinstance(x_, list) else x_.to("cuda:0") for x_ in a_)
+            r_ = model.embed_prefix(*a_)
+            for mod_ in emb_mods:
+                mod_.to("cpu")
+            torch.cuda.empty_cache()
+            return r_
         parts = Parts.from_model(model)
         tc_pre, tc_suf = load_transcoders(Path(args.tc_root), "cpu" if single else "cuda:1")
-        tcs = {"pre": tc_pre, "suf": tc_suf}
+        tcs_step = {"pre": tc_pre, "suf": tc_suf}
+        NL, NS = len(parts.ae.layers), parts.num_steps
+        tcs_chain = {"pre": tc_pre, "suf": {kk * NL + L: tc for kk in range(NS) for L, tc in tc_suf.items()}}
+        tcs = tcs_step
+        steps = [NS if s_ < 0 else s_ for s_ in steps]  # k = NS: the chain graph on x_NS (the action chunk)
         resident: list = []
 
         def R(tc: Any) -> Any:
@@ -314,21 +363,25 @@ def main() -> None:
             return tc
 
         def freeze_all(k: int) -> Any:
+            ks_ = list(range(NS)) if k >= NS else [k]
             if not single:
-                return freeze_tc(parts, fz, tc_pre, tc_suf, [k])
+                return freeze_tc(parts, fz, tc_pre, tc_suf, ks_)
             tf = freeze_tc(parts, fz, {}, {}, [])
             for L, tc in tc_pre.items():
                 t1 = freeze_tc(parts, fz, {L: R(tc)}, {}, [])
                 for f in ("pre_idx", "pre_on", "pre_act", "pre_err"):
                     getattr(tf, f).update(getattr(t1, f))
             for L, tc in tc_suf.items():
-                t1 = freeze_tc(parts, fz, {}, {L: R(tc)}, [k])
+                t1 = freeze_tc(parts, fz, {}, {L: R(tc)}, ks_)
                 for f in ("suf_idx", "suf_on", "suf_act", "suf_err"):
                     getattr(tf, f).update(getattr(t1, f))
             return tf
         cfg = policy.config
 
         for oi in [int(s) for s in args.obs.split(",")]:
+            if args.out_per_obs:
+                out = Path(args.out) / f"o{oi:03d}"
+                (out / "graphs").mkdir(parents=True, exist_ok=True)
             o = obs_tab.loc[oi]
             ep, fr = int(o.ep), int(o.frame)
             if args.wire:  # rollout wire observation (as the policy server got it) + the given sentence
@@ -352,7 +405,7 @@ def main() -> None:
                     with torch.no_grad():
                         ob2 = pre(b2)
                         im2, ma2 = policy._preprocess_images(ob2)
-                        pe2, pp2, pa2 = model.embed_prefix(im2, ma2, ob2["observation.language.tokens"],
+                        pe2, pp2, pa2 = embed_prefix(im2, ma2, ob2["observation.language.tokens"],
                                                            ob2["observation.language.attention_mask"])
                         m4, ps = prefix_masks(pp2, pa2)
                         fwd(parts, SimpleNamespace(prefix_embs=pe2.float(), pre_mask4d=m4, pre_pos=ps), 0, None,
@@ -377,7 +430,7 @@ def main() -> None:
                 ob = pre(batch)
                 images, img_masks = policy._preprocess_images(ob)
                 tokens = ob["observation.language.tokens"]
-                pe, ppad, patt = model.embed_prefix(images, img_masks, tokens,
+                pe, ppad, patt = embed_prefix(images, img_masks, tokens,
                                                     ob["observation.language.attention_mask"])
             fz = trace_forward(parts, pe, ppad, patt, noise)
             lp = pe.shape[1]
@@ -399,18 +452,25 @@ def main() -> None:
                 grp_pre = np.array([f"cam{p_ // 256 + 1}" if p_ < text_off else "text" for p_ in range(lp)])
                 grp_suf = np.array(["act"] * cfg.chunk_size)
             for k in steps:
+                chain = k >= NS
+                if all((out / "graphs" / f"o{oi}_k{k}_{tn_}.json").exists() for tn_ in tnames):
+                    log(f"obs {oi} k{k}: graphs exist, skipped")
+                    continue
+                tcs = tcs_chain if chain else tcs_step
                 tf = freeze_all(k)
                 acts = {("pre", L): (tf.pre_idx[L][0], tf.pre_act[L][0]) for L in range(N_PRE_SITES)}
-                acts |= {("suf", L): (tf.suf_idx[(k, L)][0], tf.suf_act[(k, L)][0]) for L in range(18)}
                 errs = {("pre", L): tf.pre_err[L][0] for L in range(N_PRE_SITES)}
-                errs |= {("suf", L): tf.suf_err[(k, L)][0] for L in range(18)}
+                for kk_ in (range(NS) if chain else [k]):  # chain: AE site key = step · NL + layer
+                    off_ = kk_ * NL if chain else 0
+                    acts |= {("suf", off_ + L): (tf.suf_idx[(kk_, L)][0], tf.suf_act[(kk_, L)][0]) for L in range(NL)}
+                    errs |= {("suf", off_ + L): tf.suf_err[(kk_, L)][0] for L in range(NL)}
                 if KV is not None:  # only VLM sites below the last KV layer reach the target
                     acts = {kk: vv for kk, vv in acts.items() if kk[0] == "pre" and kk[1] < max(kv_layers)}
                     errs = {kk: vv for kk, vv in errs.items() if kk in acts}
-                FW = fwd if KV is None else partial(fwd, kv=KV)
-                x_k = fz.x[k]
+                FW = partial(fwd, chain=True) if chain else (fwd if KV is None else partial(fwd, kv=KV))
+                x_k = fz.x[0] if chain else fz.x[k]
                 with torch.no_grad():  # exactness of the re-implementation
-                    v0 = fz.v[k][0] if KV is None else FW(parts, fz, k, x_k)[0]
+                    v0 = fz.x[NS][0] if chain else (fz.v[k][0] if KV is None else FW(parts, fz, k, x_k)[0])
                     ex_live = float((FW(parts, fz, k, x_k)[0] - v0).abs().max())
                     if KV is not None:
                         ex_live = abs(float(v0.sum()) - kv_info["J_X"])
@@ -421,8 +481,9 @@ def main() -> None:
                     F = partial(FW, skip=SK)
                     ex_froz = float((F(parts, fz, k, x_k, mlp="frozen")[0] - v0).abs().max())
                 for tname in tnames:
-                    fn = tg_all[tname]
+                    fn = tg_chain[tname] if chain else tg_all[tname]
                     tt = time.time()
+                    n_ec0, n_dc0 = len(edge_checks), len(d_checks)
                     # ---------------- node effects: real model, everything live
                     leaves: dict = {}
                     pin = fz.prefix_embs.clone().requires_grad_(True)
@@ -546,10 +607,10 @@ def main() -> None:
                     te_chk_err = float(np.abs(te_chk - te_real).max() / np.abs(te_real).max())
 
                     # ---------------- linear target scalars s_t (J-projected, per-unit effect on J = 1)
-                    def enc_eff(tc: Any) -> Any:  # ∂pre_acts/∂x̃ = W_enc · diag(scale)
+                    def enc_eff(tc: Any, kk_: int) -> Any:  # ∂pre_acts/∂x̃ = W_enc · diag(scale), at step kk_
                         sc = 1 / tc.x_sd
                         if tc.cfg.film:
-                            tv = torch.full((1,), fz.times[k], device=tc.W_enc.device)
+                            tv = torch.full((1,), fz.times[kk_], device=tc.W_enc.device)
                             sc = sc * (1 + tc.film(time_embedding(tv, tc.cfg.t_dim)).chunk(2, dim=-1)[0][0])
                         return sc
 
@@ -559,11 +620,12 @@ def main() -> None:
                     for (s_, L), st in site_st.items():
                         tc = R(tcs[s_][L])
                         dev = tc.W_enc.device
-                        sc = enc_eff(tc)
+                        assert not (chain and s_ == "pre" and tc.cfg.film)
+                        sc = enc_eff(tc, L // NL if chain and s_ == "suf" else min(k, NS - 1))
                         fidx, fact = acts[(s_, L)]
                         gp = gproj[(s_, L)]
                         here = allf[(allf.stream == s_) & (allf.layer == L) & (allf.node >= 0)]
-                        layer_ = (parts.lm.layers if s_ == "pre" else parts.ae.layers)[L]
+                        layer_ = parts.lm.layers[L] if s_ == "pre" else parts.ae.layers[L % NL]
                         x0_ = fz_rec0[(s_, L)].detach()
 
                         def mlp_vjp(cy: Any) -> Any:  # SAE: a cotangent on the MLP output → on its input x̃
@@ -723,7 +785,7 @@ def main() -> None:
                                 dx = (rec[key][0] - fz_rec0[key][0]).to(c.device)
                                 act_live = float((dx[pv.to(c.device)] * c).sum()) / sc_
                                 if t_ in cot_y:  # SAE target: its pre-activation moves through the real MLP
-                                    lay_ = (parts.lm.layers if key[0] == "pre" else parts.ae.layers)[key[1]]
+                                    lay_ = parts.lm.layers[key[1]] if key[0] == "pre" else parts.ae.layers[key[1] % NL]
                                     x0r = fz_rec0[key][0][pv]
                                     dy_ = lay_.mlp((x0r + dx[pv.to(c.device)].to(x0r.device))[None])[0] - lay_.mlp(x0r[None])[0]
                                     act_live = float((dy_.to(c.device) * cot_y[t_]).sum()) / sc_
@@ -762,7 +824,7 @@ def main() -> None:
                         # ---------------- QK: where do top VLM features move action-expert attention
                         qk_info = []
                         vlm_f = np.nonzero(vlm_m)[0]
-                        for i_ in vlm_f[np.argsort(-np.abs(te_real[vlm_f]))][: args.n_qk]:
+                        for i_ in vlm_f[np.argsort(-np.abs(te_real[vlm_f]))][: 0 if chain else args.n_qk]:
                             rp: dict = {}
                             F(parts, fz, k, x_k, mlp="frozen", edit=removal_edit(i_), record_p=rp)
                             moves = []
@@ -782,18 +844,20 @@ def main() -> None:
                     node_out = []
                     for i_, r in sel.iterrows():
                         sname = "VLM" if r.stream == "pre" else "AE"
+                        lname = f"{int(r.layer) % NL}@k{int(r.layer) // NL}" if chain and r.stream == "suf" and r.layer >= 0 \
+                            else f"{int(r.layer)}"
                         top_pos = []
                         if r.kind == "feat":
                             hv = allf[allf.node == i_]
                             hv = hv.loc[hv.te.abs().sort_values(ascending=False).index[:5]]
                             top_pos = [dict(pos=int(q.pos), label=pos_label(r.stream, int(q.pos))[1], te=float(q.te))
                                        for q in hv.itertuples()]
-                            lab = f"{sname}{int(r.layer)} f{int(r.feature)} @{r.group}"
+                            lab = f"{sname}{lname} f{int(r.feature)} @{r.group}"
                         elif r.kind == "in":
                             lab = pos_label("pre", int(r.pos))[1]
                         else:
-                            lab = {"err": f"error {sname}{int(r.layer)}", "rest": f"other feats {sname}{int(r.layer)}",
-                                   "inrest": "other tokens", "x": "x_t"}[r.kind]
+                            lab = {"err": f"error {sname}{lname}", "rest": f"other feats {sname}{lname}",
+                                   "inrest": "other tokens", "x": "x_0 (noise)" if chain else "x_t"}[r.kind]
                         node_out.append(dict(
                             id=int(i_), kind=r.kind, stream=r.stream, layer=int(r.layer), label=lab,
                             group=None if r.kind != "feat" else r.group,
@@ -861,6 +925,23 @@ def main() -> None:
                                                              te=float(ite[p_])) for p_ in vin if p_ >= text_off]),
                         indent=0))
                     summary.append({kk: (json.dumps(vv) if isinstance(vv, dict) else vv) for kk, vv in info.items()})
+                    if args.save_te:
+                        (out / "te").mkdir(exist_ok=True)
+                        ga_ = grp.assign(a=grp.te.abs())  # top N per stream (VLM, action expert)
+                        gt_ = pd.concat([ga_[ga_.stream == s_].nlargest(args.save_te, "a") for s_ in ("pre", "suf")])
+                        np.savez_compressed(out / "te" / f"o{oi}_k{k}_{tname}.npz", vlm=(gt_.stream == "pre").to_numpy(),
+                                            layer=gt_.layer.to_numpy(np.int16), feature=gt_.feature.to_numpy(np.int32),
+                                            groups=np.array(gn_ := sorted(gt_.group.astype(str).unique())),
+                                            group=gt_.group.astype(str).map({g_: i_ for i_, g_ in enumerate(gn_)})
+                                            .to_numpy(np.int16), te=gt_.te.to_numpy(np.float32),
+                                            act=gt_.act.to_numpy(np.float32), n_pos=gt_.n_pos.to_numpy(np.int16),
+                                            tot_vlm=float(grp[grp.stream == "pre"].te.abs().sum()),
+                                            tot_ae=float(grp[grp.stream == "suf"].te.abs().sum()))
+                    for fname_, rows_ in (("summary.csv", summary[-1:]), ("edge_checks.csv", edge_checks[n_ec0:]),
+                                          ("output_checks.csv", d_checks[n_dc0:])):  # appended per graph (resume)
+                        if rows_:
+                            pd.DataFrame(rows_).to_csv(out / fname_, mode="a", index=False,
+                                                       header=not (out / fname_).exists())
                     del cot, site_st, gproj, g_site, gs, leaves, v, J, pin, xin
                     torch.cuda.empty_cache()
                     log(f"obs {oi} ({o.suite}) k{k} {tname}: {n} nodes; identity rel max {ident_rel:.1e} (med "
@@ -874,10 +955,10 @@ def main() -> None:
                         + (" mech " + json.dumps({kk: round(vv["qk_ae"], 2) for kk, vv in mech_sum.items()})
                            if mech_sum else ""))
 
-        pd.DataFrame(summary).to_csv(out / "summary.csv", index=False)
-        ec, dc = pd.DataFrame(edge_checks), pd.DataFrame(d_checks)
-        ec.to_csv(out / "edge_checks.csv", index=False)
-        dc.to_csv(out / "output_checks.csv", index=False)
+        if not (out / "edge_checks.csv").exists() or not (out / "output_checks.csv").exists():
+            log("no checks (nothing new)")
+            return
+        ec, dc = pd.read_csv(out / "edge_checks.csv"), pd.read_csv(out / "output_checks.csv")
         if mech_checks:
             pd.DataFrame(mech_checks).to_csv(out / "mech_checks.csv", index=False)
 
