@@ -465,6 +465,8 @@ def run_episode(
                 wire[name].append((im * 255).round().clamp(0, 255).to(torch.uint8).permute(1, 2, 0).numpy())
             wire["state"].append(batch["observation.state"][0].detach().float().cpu().numpy())
             wire["t"].append(n_step)
+        if (ph := sys.modules.get("patch_hooks")) is not None and len(getattr(policy, "_action_queue", ())) == 0:
+            ph.CALL_STATE.update(step=n_step, grasped=bool(ep.grasped and ep.grasped[-1]))  # T087 patch "when"
         batch = pre(batch)
         with torch.inference_mode():
             action = policy.select_action(batch)

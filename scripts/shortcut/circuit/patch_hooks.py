@@ -29,7 +29,23 @@ e.g. the suite's training instructions); "" gives a blank instruction ("Task: ,"
 kv "pick": "nearest" (T084) uses, per sample, the one source whose values at the patch's layers × region are
 closest (squared L2) to the given instruction's, skipping a source whose text is the given instruction itself.
 Regions: word (positions whose token differs), text_other (other valid text tokens, <bos> included), text, img
-(image tokens), cam1 / cam2 (agentview / wrist image tokens, 256 each), all.
+(image tokens), cam1 / cam2 (agentview / wrist image tokens, 256 each), all, instr (T087: the instruction's own
+tokens, between "Task: " and the next ",").
+T087 options (task-pair study):
+- source_map whose source has the same token count as the given prompt (one source): every region can be patched
+  (word = the positions whose token differs). With a different count, image regions as before, plus kv "text" /
+  "all" over all VLM layers: the action expert then also reads the source's text padding mask (the T071 hybrid).
+- "pin": [{"region": r, "layers": [...]}] — after the patched prefix pass, the keys/values the action expert reads at
+  region r of those layers are reset to a clean (unpatched) pass of the given prompt, e.g. resid patches at text
+  while the action expert still reads A's text directly. Costs one more prefix pass per call.
+- resid "from": "target" — that layer's input at the region is set back to the clean pass of the given prompt
+  (residual windows: B's residual entering layer s, A's again entering layer e + 1; entries of one layer apply in
+  list order).
+- "kv_steps": [k, ...] — the action expert reads the patched cache only at these denoising steps (0 = first of
+  num_inference_steps) and the unpatched one at the others.
+- "when": {"grasped": true | false, "steps": [s0, s1]} — patch only at the policy calls whose start matches
+  (something held by both fingers; env step in [s0, s1)); run_eval fills CALL_STATE before every new action chunk.
+  Other calls run exactly unpatched (no source pass).
 
 SC_PATCH='<json>' (or a path):
     {"swap": [[" stove", " plate"]],
@@ -51,13 +67,15 @@ from typing import Any
 
 import torch
 
-REGIONS = ("word", "text_other", "text", "img", "cam1", "cam2", "all")
+REGIONS = ("word", "text_other", "text", "img", "cam1", "cam2", "all", "instr")
+IMG_REGIONS = ("img", "cam1", "cam2")
 N_IMG_TOK = 256  # SigLIP tokens per camera (224 px, patch 14)
 TC_ROOT = "/outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase1/full"
 _ACTIVE: dict[int, dict[str, Any]] = {}
+CALL_STATE: dict[str, Any] = {}  # T087 "when": filled by run_eval before every new action chunk
 
 
-def _regions(tokens: Any, src_tokens: Any, lmask: Any, pad: Any) -> dict[str, Any]:
+def _regions(tokens: Any, src_tokens: Any, lmask: Any, pad: Any, instr: Any = None) -> dict[str, Any]:
     b, lt = tokens.shape
     lp = pad.shape[1]
     off = lp - lt
@@ -66,6 +84,9 @@ def _regions(tokens: Any, src_tokens: Any, lmask: Any, pad: Any) -> dict[str, An
     word[:, off:] = (tokens != src_tokens) & lmask.bool()
     text = torch.zeros_like(word)
     text[:, off:] = lmask.bool()
+    ins = torch.zeros_like(word)
+    if instr is not None:
+        ins[:, off:] = instr.to(pad.device) & lmask.bool()
     img = pad.clone()
     img[:, off:] = False
     cam1, cam2 = img.clone(), img.clone()
@@ -73,7 +94,36 @@ def _regions(tokens: Any, src_tokens: Any, lmask: Any, pad: Any) -> dict[str, An
     cam2[:, :N_IMG_TOK] = False
     cam2[:, 2 * N_IMG_TOK:] = False
     return {"word": word, "text_other": text & ~word, "text": text, "img": img, "cam1": cam1, "cam2": cam2,
-            "all": pad}
+            "all": pad, "instr": ins}
+
+
+def _instr_mask(tk: Any, tokens: Any, masks: Any) -> Any:
+    """(B, Lt) bool: the tokens of the instruction (between "Task: " and the next ",") of each prompt."""
+    out = torch.zeros(tokens.shape, dtype=torch.bool)
+    for i in range(tokens.shape[0]):
+        ids = tokens[i][masks[i].bool()].tolist()
+        text = tk.decode(ids[1:])  # without <bos>
+        s = text.index("Task: ") + len("Task: ")
+        e = text.index(",", s)
+        offs = tk(text, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
+        assert len(offs) == len(ids) - 1, "instruction span: tokenisation differs from the prompt"
+        for j, (a, b) in enumerate(offs):
+            if a >= s and b <= e and b > a:
+                out[i, 1 + j] = True
+        assert out[i].any(), f"no instruction tokens in {text!r}"
+    return out
+
+
+def _when_ok(when: dict[str, Any] | None) -> bool:
+    if not when:
+        return True
+    assert CALL_STATE, "patch 'when' needs run_eval's CALL_STATE (set before every new action chunk)"
+    if "grasped" in when and bool(CALL_STATE["grasped"]) != bool(when["grasped"]):
+        return False
+    if "steps" in when:
+        s0, s1 = when["steps"]
+        return s0 <= int(CALL_STATE["step"]) < s1
+    return True
 
 
 def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
@@ -94,19 +144,22 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     kv = [dict(k) for k in spec.get("kv", [])]
     mlp = [dict(m) for m in spec.get("mlp", [])]
     attn = [dict(m) for m in spec.get("attn", [])]
-    for r in resid + kv + mlp + attn:
+    pins = [dict(p) for p in spec.get("pin", [])]
+    kv_steps = set(spec["kv_steps"]) if "kv_steps" in spec else None
+    when = spec.get("when")
+    for r in resid + kv + mlp + attn + pins:
         assert r["region"] in REGIONS, r
-        if src_map:
-            assert r["region"] in ("img", "cam1", "cam2"), "source_map: text lengths differ, patch image regions only"
     src_lists = {t: ([v] if isinstance(v, str) else list(v)) for t, v in src_map.items()}
     n_src = max((len(v) for v in src_lists.values()), default=1)
     assert all(len(v) == n_src for v in src_lists.values()), "source lists of one spec must have equal length"
     assert n_src == 1 or not (resid or mlp or attn), "several sources (averaged): kv patches only"
+    assert n_src == 1 or all(r["region"] in IMG_REGIONS for r in kv), "several sources: image regions only"
+    n_layers = len(lm.layers)
     from lerobot.policies.common.vla_utils import make_att_2d_masks
     assert len({m["layer"] for m in mlp}) == len(mlp), "one mlp patch per layer"
     st: dict[str, Any] = {}
     stats: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
-    orig_embed, orig_fwd = model.embed_prefix, pwe.forward
+    orig_embed, orig_fwd, orig_denoise = model.embed_prefix, pwe.forward, model.denoise_step
 
     def source_prompt(tokens: Any, masks: Any, j: int = 0) -> tuple[Any, Any]:
         src_tokens = torch.full_like(tokens, tk.pad_token_id)
@@ -127,6 +180,12 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         return src_tokens, src_masks
 
     def embed_wrapped(images: Any, img_masks: Any, tokens: Any, masks: Any, *a: Any, **kw: Any) -> Any:
+        st["active"] = _when_ok(when)
+        if not st["active"]:  # T087 "when": this call runs unpatched
+            stats["when"]["skipped"] += 1
+            return orig_embed(images, img_masks, tokens, masks, *a, **kw)
+        stats["when"]["patched"] += 1
+        instr = _instr_mask(tk, tokens.cpu(), masks.cpu())
         if src_map:
             srcs = [source_prompt(tokens, masks, j) for j in range(n_src)]  # batch row j·B + i: source j, sample i
             src_tokens, src_masks = torch.cat([x[0] for x in srcs]), torch.cat([x[1] for x in srcs])
@@ -139,7 +198,15 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             m4 = model._prepare_attention_masks_4d(
                 make_att_2d_masks(spad, satt), dtype=se.dtype if model.use_typed_attention_masks else None)
             st["src_kw"] = {"attention_mask": m4, "position_ids": torch.cumsum(spad, dim=1) - 1}
-            st["regions"] = _regions(tokens, tokens, masks, o[1])
+            eq = n_src == 1 and bool((src_masks == masks).all())  # T087: same token count → positions line up
+            st["equal_len"] = eq
+            st["regions"] = _regions(tokens, src_tokens if eq else tokens, masks, o[1], instr)
+            if not eq:
+                st["src_pad"] = spad.bool()
+                txt = torch.zeros_like(o[1], dtype=torch.bool)
+                txt[:, o[1].shape[1] - tokens.shape[1]:] = True  # the text block (same offset in both prompts)
+                st["regions"]["text_union"] = txt & (o[1].bool() | st["src_pad"][: o[1].shape[0]])
+                st["regions"]["all_union"] = o[1].bool() | st["src_pad"][: o[1].shape[0]]
             return o
         src_tokens = tokens.clone()
         n_swapped = 0
@@ -150,7 +217,8 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         assert n_swapped > 0, "no swap word found in the instruction"
         o = orig_embed(images, img_masks, tokens, masks, *a, **kw)
         st["src_embs"] = orig_embed(images, img_masks, src_tokens, masks, *a, **kw)[0]
-        st["regions"] = _regions(tokens, src_tokens, masks, o[1])
+        st["equal_len"] = True
+        st["regions"] = _regions(tokens, src_tokens, masks, o[1], instr)
         stats["swap"]["calls"] += 1
         stats["swap"]["n_swapped"] += n_swapped
         return o
@@ -167,10 +235,15 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     mode = {"m": None}
     resid_layers = sorted({r["layer"] for r in resid})
 
+    rec_clean: dict[int, Any] = {}
+
     def pre_hook(L: int) -> Any:
         def hook(_m: Any, args: tuple, kwargs: dict) -> Any:
             if mode["m"] == "record":
                 rec[L] = layer_input(args, kwargs).detach().clone()
+                return None
+            if mode["m"] == "clean":  # T087: the unpatched pass of the given prompt
+                rec_clean[L] = layer_input(args, kwargs).detach().clone()
                 return None
             if mode["m"] == "patch":
                 h = layer_input(args, kwargs)
@@ -178,11 +251,13 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                     if r["layer"] != L:
                         continue
                     m = st["regions"][r["region"]][..., None]
-                    s = stats[f"resid L{L} {r['region']}"]
+                    frm = r.get("from", "source")  # T087: "target" = back to the unpatched given prompt
+                    src = rec[L] if frm == "source" else rec_clean[L]
+                    s = stats[f"resid L{L} {r['region']} {frm}"]
                     s["calls"] += 1
-                    s["diff_norm"] += float(((rec[L] - h).float().norm(dim=-1) * m[..., 0]).sum())
+                    s["diff_norm"] += float(((src - h).float().norm(dim=-1) * m[..., 0]).sum())
                     s["n_pos"] += float(m.sum())
-                    h = torch.where(m, rec[L].to(h.dtype), h)
+                    h = torch.where(m, src.to(h.dtype), h)
                 return set_layer_input(args, kwargs, h)
             return None
 
@@ -193,15 +268,48 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     handles += [lm.layers[m["layer"]].mlp.register_forward_hook(_mlp_hook(m, spec, mode, st, stats)) for m in mlp]
     handles += [lm.layers[m["layer"]].self_attn.register_forward_hook(_attn_hook(m, mode, st, stats)) for m in attn]
 
+    def check_regions() -> None:  # T087: what a source of another token count allows
+        if st.get("equal_len", True):
+            return
+        for r in resid + mlp + attn + pins:
+            assert r["region"] in IMG_REGIONS, f"source of another token count: {r} needs equal lengths"
+        for k in kv:
+            if k["region"] in IMG_REGIONS:
+                continue
+            assert k["region"] in ("text", "all") and sorted(k["layers"]) == list(range(n_layers)), \
+                f"source of another token count: kv {k['region']} only as text/all over every layer"
+
     def fwd_wrapped(*a: Any, **kw: Any) -> Any:
         emb = kw.get("inputs_embeds")
         if emb is None or emb[1] is not None or emb[0] is None:  # not the prefix pass
             return orig_fwd(*a, **kw)
+        st["step"] = 0
+        st.pop("ae_pad", None)
+        st.pop("clean_cache", None)
+        if not st.get("active", True):
+            return orig_fwd(*a, **kw)
+        check_regions()
+        clean = None
+        if pins or (kv_steps is not None and (resid or mlp or attn)) or any(r.get("from") == "target"
+                                                                             for r in resid):
+            mode["m"] = "clean"  # the unpatched prefix pass (resid hooks record it, the others are idle)
+            _, clean = orig_fwd(*a, **kw)
+            mode["m"] = None
         mode["m"] = "record"
         _, src_cache = orig_fwd(*a, **{**kw, "inputs_embeds": [st["src_embs"], None], **st.get("src_kw", {})})
         mode["m"] = "patch"
         out, cache = orig_fwd(*a, **kw)
         mode["m"] = None
+        if kv_steps is not None:  # the cache read at the other denoising steps
+            ref = clean if clean is not None else cache
+            st["clean_layers"] = [tuple(x) for x in ref]  # (keys, values, sliding window) per layer, as listen_tools
+        for p in pins:
+            m = st["regions"][p["region"]][:, None, :, None]
+            for L in p["layers"]:
+                lay, cl = cache.layers[L], clean.layers[L]
+                lay.keys = torch.where(m, cl.keys, lay.keys)
+                lay.values = torch.where(m, cl.values, lay.values)
+            stats[f"pin {p['region']}"]["calls"] += 1
         src_avg: dict[int, Any] = {}
 
         def src_layer(L: int) -> Any:  # the source cache of layer L, averaged over the sources
@@ -234,7 +342,13 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             return out_l
 
         for k in kv:
-            m = st["regions"][k["region"]][:, None, :, None]  # (B, 1, Lp, 1) over (B, heads, Lp, d)
+            reg = k["region"]
+            if not st.get("equal_len", True) and reg in ("text", "all"):
+                reg = "text_union" if reg == "text" else "all_union"  # positions either prompt uses
+                spad = st["src_pad"]
+                st["ae_pad"] = spad if k["region"] == "all" else torch.where(st["regions"]["text_union"], spad,
+                                                                             st["regions"]["all"])
+            m = st["regions"][reg][:, None, :, None]  # (B, 1, Lp, 1) over (B, heads, Lp, d)
             near = src_nearest(k, m) if (n_src > 1 and k.get("pick") == "nearest") else None
             for L in k["layers"]:
                 lay = cache.layers[L]
@@ -273,17 +387,35 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                         new_v = (lay.values.float() + c * (dv @ Q)).to(lay.values.dtype)
                     lay.values = torch.where(m, new_v, lay.values)
         rec.clear()
+        rec_clean.clear()
         for m in mlp + attn:
             m.pop("_rec", None)
         return out, cache
 
+    def denoise_wrapped(prefix_pad_masks: Any, past_key_values: Any, x_t: Any, timestep: Any) -> Any:
+        k = st.get("step", 0)
+        st["step"] = k + 1
+        if kv_steps is not None and st.get("active", True) and k not in kv_steps:  # T087: unpatched at this step
+            if "clean_cache" not in st:
+                from transformers.cache_utils import DynamicCache
+
+                st["clean_cache"] = DynamicCache(tuple(st["clean_layers"]))
+            stats["kv_steps"]["clean"] += 1
+            return orig_denoise(prefix_pad_masks=prefix_pad_masks, past_key_values=st["clean_cache"], x_t=x_t,
+                                timestep=timestep)
+        if kv_steps is not None:
+            stats["kv_steps"]["patched"] += 1
+        pad = st.get("ae_pad", prefix_pad_masks)  # T087: the source's text padding (other token count)
+        return orig_denoise(prefix_pad_masks=pad, past_key_values=past_key_values, x_t=x_t, timestep=timestep)
+
     model.embed_prefix = embed_wrapped
     pwe.forward = fwd_wrapped
+    model.denoise_step = denoise_wrapped
 
     def detach() -> None:
         for h in handles:
             h.remove()
-        del model.embed_prefix, pwe.forward  # back to the class methods
+        del model.embed_prefix, pwe.forward, model.denoise_step  # back to the class methods
 
     st["detach"] = detach
     _ACTIVE[id(policy)] = st
