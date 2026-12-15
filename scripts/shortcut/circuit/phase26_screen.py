@@ -9,6 +9,8 @@ on the normalised 50 × 7 action chunk. Conditions:
   kv layer sweeps               cam2 / img with layers ≥ l and ≤ l (l = 0..17)
   key / value                   k-only and v-only at img and at cam2, every layer
   denoising steps               B's whole cache (kv all) or cam2 × every layer, read only at steps 0–4 or 5–9
+  item 2 mode (--windows l0)    instead of all the above: cam2 / img kv over every layer window [a, b] with a >= l0,
+                                every layer but one, and the --loo-window window but one
   residual windows (item 4)     same token count only: the instruction tokens' residual entering layer s is B's
                                 and from layer e+1 on A's again (e = 17: never reverted), every 0 ≤ s ≤ e ≤ 17;
                                 the action expert's text keys/values stay A's (pin). word sweep (e = 17) too.
@@ -230,6 +232,21 @@ def run(args: argparse.Namespace) -> None:
                         regs = {nm: torch.zeros(lp, dtype=torch.bool, device=pad.device) for nm in CAM}
                         for nm, (p0, p1) in CAM.items():
                             regs[nm][p0:min(p1, off)] = True
+                        if args.windows >= 0:  # item 2: contiguous layer windows and leave-one-out (cam2, img)
+                            w0, w1 = (int(x) for x in args.loo_window.split("-"))
+                            for nm in ("cam2", "img"):
+                                lay_sets = {f"kv_{nm}": None}
+                                for l0 in range(args.windows, N_LAYERS):
+                                    for l1 in range(l0, N_LAYERS):
+                                        lay_sets[f"kv_{nm}_L{l0}-{l1}"] = list(range(l0, l1 + 1))
+                                for L in range(N_LAYERS):
+                                    lay_sets[f"kv_{nm}_no{L}"] = [x for x in range(N_LAYERS) if x != L]
+                                for L in range(w0, w1 + 1):
+                                    lay_sets[f"kv_{nm}_L{w0}-{w1}_no{L}"] = [x for x in range(w0, w1 + 1) if x != L]
+                                for key, lays in lay_sets.items():
+                                    specs.append((0, jb, lays, regs[nm], "kv", False))
+                                    keys.append((p["id"], key))
+                            continue
                         regs["text"] = txt & (pad[0] | pad[jb])
                         for nm, pos in regs.items():
                             specs.append((0, jb, None, pos, "kv", nm == "text"))
@@ -257,7 +274,8 @@ def run(args: argparse.Namespace) -> None:
                     # denoising-step conditions: B's whole cache, or cam2 × every layer, at steps 0–4 / 5–9
                     S = {}
                     allpos = pad[0].clone() | True
-                    for nm_steps, stp in (("s0-4", set(range(5))), ("s5-9", set(range(5, 10)))):
+                    for nm_steps, stp in ((("s0-4", set(range(5))), ("s5-9", set(range(5, 10))))
+                                          if step_rows else ()):
                         sp_all = [(0, jb, None, allpos, "kv", True) for jb, _, _ in step_rows]
                         sp_c2 = [(0, jb, None, c2, "kv", False) for jb, _, c2 in step_rows]
                         base = hyb(P, [(0, 0, None, allpos, "kv", False)] * len(step_rows))
@@ -372,6 +390,10 @@ def main() -> None:
     ap.add_argument("--calls-post", type=int, default=2)
     ap.add_argument("--resid", action="store_true", help="residual-window conditions (same token count pairs)")
     ap.add_argument("--resid-chunk", type=int, default=24)
+    ap.add_argument("--windows", type=int, default=-1,
+                    help="item 2 mode (>= 0): only cam2 / img kv over contiguous layer windows starting at >= this "
+                         "layer, leave-one-out of every layer, and leave-one-out inside --loo-window")
+    ap.add_argument("--loo-window", default="9-14")
     ap.add_argument("--out-name", default="screen", help="output folder under the root (smoke: screen_smoke)")
     ap.add_argument("--limit-a", type=int, default=0)
     ap.add_argument("--limit-frames", type=int, default=0)
