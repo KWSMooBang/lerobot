@@ -4,8 +4,8 @@ Reads <run2>/frames_all.csv (phase25_steps.py frames-all) and the graphs of run2
 z / grip) plus, for the 40 calls run1 already did, run1's graphs of the same call (same noise). Per frame × target:
   vlm_feat   VLM share of feature |TE| (VLM / (VLM + action expert))
   regions    VLM |TE| share of cam1 / cam2 (wrist) / text tokens; layer bands 0, 11–13, 14–16
-  pe0, re0   final action TE vs the k0 step TE (t_0 = 1, so the step-0 estimate's response is TE_0), top-N VLM groups
-  pe9, re9   final action TE vs 0.1 · TE_9 (the step-9 estimate's response)
+  pe<k>, re<k>  final action TE vs the step-k clean-estimate response t_k · TE_k (t_k = 1 − 0.1 k), top-N VLM groups,
+             for every denoising step k = 0..9 (k90 = first step with Pearson ≥ 0.9)
   ae_last    chain graph: share of the action expert |TE| in step-9 features
   bos20      share of the top-20 final VLM nodes that sit mostly on <bos>
   faith      identity error; edge / output checks vs removal by phase
@@ -62,7 +62,7 @@ def main() -> None:
         for t in TARGETS:
             g = json.loads((gd / "graphs" / f"o{oid}_k10_{t}.json").read_text())
             i = g["info"]
-            te = {k: te_load(gd / "te" / f"o{oid}_k{k}_{t}.npz") for k in (0, 9, 10)}
+            te = {k: te_load(gd / "te" / f"o{oid}_k{k}_{t}.npz") for k in range(11)}
             fin = te[10][te[10].vlm].set_index(["layer", "feature", "group"]).te
             top = fin.abs().nlargest(a.top).index
             F = fin.reindex(top)
@@ -70,11 +70,14 @@ def main() -> None:
                      phase=r.phase, n_grasp=r.n_grasp, level=r.level, target=t, J=i["J"],
                      identity=i["identity_rel_max"], vlm_feat=i["group_te_vlm"] / (i["group_te_vlm"] + i["group_te_ae"]),
                      explained_vlm=i["explained_vlm"], qk=i["vlm_direct_qk_share"], sel_vlm=i["sel_te_share_vlm"])
-            for k, sc in ((0, 1.0), (9, DT)):
-                E = sc * te[k][te[k].vlm].set_index(["layer", "feature", "group"]).te.reindex(top).fillna(0.0)
+            for k in range(10):  # clean-estimate response e_k = t_k TE_k (t_k = 1 − 0.1 k) vs the final action
+                if te[k] is None:
+                    continue
+                E = (1 - DT * k) * te[k][te[k].vlm].set_index(["layer", "feature", "group"]).te.reindex(top).fillna(0.0)
                 d[f"pe{k}"] = float(np.corrcoef(F, E)[0, 1])
                 d[f"re{k}"] = float(E.abs().sum() / F.abs().sum())
-                d[f"rho{k}"] = spearman(F.abs().to_numpy(), E.abs().to_numpy())
+                if k in (0, 9):
+                    d[f"rho{k}"] = spearman(F.abs().to_numpy(), E.abs().to_numpy())
             v = te[10][te[10].vlm]
             tot = v.te.abs().sum()
             for gname in ("cam1", "cam2", "text"):
@@ -132,6 +135,17 @@ def main() -> None:
     bs.insert(0, "n", df[df.target != "grip@exec"].groupby(["suite", "phase"]).size())
     bs.to_csv(out / "timeline_by_suite_phase.csv")
     print("\nx / y / z by suite × phase\n" + bs.round(3).to_string())
+
+    # ---------------- every denoising step: when does the step-k response match the final action
+    pk = [f"pe{k}" for k in range(10) if f"pe{k}" in df]
+    df["k90"] = df[pk].ge(0.9).to_numpy().argmax(axis=1).astype(float)
+    df.loc[~df[pk].ge(0.9).any(axis=1), "k90"] = np.nan
+    st = df.groupby(["target", "phase"])[pk + ["k90"]].median()
+    st.insert(0, "n", df.groupby(["target", "phase"]).size())
+    st.to_csv(out / "timeline_steps.csv")
+    print("\npearson(final TE, t_k TE_k) per denoising step k (median), k90 = first k with ≥ 0.9\n" + st.round(2).to_string())
+    rk = df.groupby(["target", "phase"])[[f"re{k}" for k in range(10) if f"re{k}" in df]].median()
+    print("\nsize |t_k TE_k| / |final TE| per step (median)\n" + rk.round(2).to_string())
 
     # ---------------- recurring final-action VLM groups within a phase
     rc = pd.concat(recs)
