@@ -89,6 +89,14 @@ def item_conds(item: str, equal_len: bool) -> dict[str, dict]:
             "kv_cam2": {"kv": [{"layers": ALL, "region": "cam2"}]},
             "kv_all": {"kv": [{"layers": ALL, "region": "all"}]},
         }
+    if item == "2":  # layer windows picked from the open-loop screen (calvin_screen.py): layer 14 carries most
+        return {
+            "kv_img_L14": {"kv": [{"layers": [14], "region": "img"}]},
+            "kv_img_w12-14": {"kv": [{"layers": [12, 13, 14], "region": "img"}]},
+            "kv_img_w8-15": {"kv": [{"layers": list(range(8, 16)), "region": "img"}]},
+            "kv_img_drop14": {"kv": [{"layers": [x for x in ALL if x != 14], "region": "img"}]},
+            "kv_cam2_w12-14": {"kv": [{"layers": [12, 13, 14], "region": "cam2"}]},
+        }
     raise SystemExit(f"unknown item {item}")
 
 
