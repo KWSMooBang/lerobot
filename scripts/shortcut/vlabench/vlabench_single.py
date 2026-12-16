@@ -38,8 +38,11 @@ def run_episode(pol: Any, task: str, cfg: dict, text: str, trial: int, seed: int
                 frames: list | None = None) -> dict[str, Any]:
     from vlabench_policy import CHUNK, REPLAN, model_state
 
+    from dm_control.rl.control import PhysicsError
+
     cands = vc.candidates(task, cfg)
     env = vc.make_env(task, cfg)
+    error = None
     try:
         oracle = vc.Oracle(env, cands)
         robot_frame = np.asarray(env.get_robot_frame_position(), dtype=np.float64)
@@ -57,14 +60,21 @@ def run_episode(pol: Any, task: str, cfg: dict, text: str, trial: int, seed: int
                 noise = torch.randn(1, CHUNK, 32, generator=g)
                 plan = list(pol.act(imgs, model_state(ee), text, noise=noise)[0][:REPLAN])
                 n_chunk += 1
-            last = vc.step(env, plan.pop(0), robot_frame)
+            try:
+                last = vc.step(env, plan.pop(0), robot_frame)
+            except PhysicsError as e:  # the evaluator skips such episodes ("some episodes are unstable")
+                error, met, last = f"physics: {str(e)[:80]}", [], False
+                break
             met = oracle.met(env.physics)
             if met or last:
                 break
         steps = i + 1
     finally:
         env.close()
-    return {"met": met, "last": last, "steps": steps, "chunks": n_chunk}
+    out = {"met": met, "last": last, "steps": steps, "chunks": n_chunk}
+    if error:
+        out["error"] = error
+    return out
 
 
 def hit_of(row: dict[str, Any], target: str) -> str | None:
@@ -172,12 +182,20 @@ def summarize(a: argparse.Namespace) -> None:
     recs = []
     for jf in sorted(out.glob("*.job.json")):
         job = json.loads(jf.read_text())
-        rows = [json.loads(x) for x in (out / f"{job['id']}.jsonl").open()]
+        allrows = [json.loads(x) for x in (out / f"{job['id']}.jsonl").open()]
+        rows = [r for r in allrows if not r.get("error")]  # unstable-physics episodes excluded, as the evaluator
+        n_err = len(allrows) - len(rows)
+        if not rows:
+            recs.append({"id": job["id"], "task": job["task"], "ep": job["ep"], "a": job["a"], "b": job.get("b"),
+                         "target": job["target"], "configured": job.get("configured", job.get("b") is None),
+                         "n": 0, "n_err": n_err})
+            continue
         oc = [outcome(r, job["a"], job.get("b")) for r in rows]
         tgt = job["target"]
         recs.append({
             "id": job["id"], "task": job["task"], "ep": job["ep"], "a": job["a"], "b": job.get("b"),
             "target": tgt, "configured": job.get("configured", job.get("b") is None), "n": len(rows),
+            "n_err": n_err,
             "first_trial": float(hit_of(next(r for r in rows if r["trial"] == 0), tgt) == tgt)
             if any(r["trial"] == 0 for r in rows) else np.nan,
             "target_rate": float(np.mean([hit_of(r, tgt) == tgt for r in rows])),
@@ -189,7 +207,8 @@ def summarize(a: argparse.Namespace) -> None:
         })
     df = pd.DataFrame(recs)
     df.to_csv(out / "summary.csv", index=False)
-    by = df.groupby("task").agg(n=("id", "size"), target_rate=("target_rate", "mean"), env_last=("env_last", "mean"),
+    by = df.groupby("task").agg(n=("id", "size"), n_err=("n_err", "sum"), target_rate=("target_rate", "mean"),
+                                env_last=("env_last", "mean"),
                                 other=("other", "mean"), none=("none", "mean"), steps=("steps", "mean"))
     by.loc["mean"] = by.mean(numeric_only=True)
     by.to_csv(out / "by_task.csv")
@@ -197,7 +216,7 @@ def summarize(a: argparse.Namespace) -> None:
         print(by.round(3).to_string())
         conf = df[df["configured"]]
         if len(conf) and len(conf) < len(df):  # the official episodes: trial 0 of the configured instruction
-            bench = conf.groupby("task").agg(n=("id", "size"), success=("first_trial", "mean"))
+            bench = conf.groupby("task").agg(n=("first_trial", "count"), success=("first_trial", "mean"))
             bench.loc["mean"] = bench.mean(numeric_only=True)
             bench.to_csv(out / "bench_configured.csv")
             print("\nconfigured instruction, trial 0 (= track benchmark protocol)")

@@ -151,6 +151,9 @@ def summarize(a: argparse.Namespace) -> None:
     for jf in sorted(out.glob("*.job.json")):
         job = json.loads(jf.read_text())
         rows = [json.loads(x) for x in (out / f"{job['id']}.jsonl").open()]
+        rows = [r for r in rows if not r.get("error")]
+        if not rows:
+            continue
         oc = [outcome(r, job["a"], job["b"]) for r in rows]
         recs.append({"pair": job["pair"], "task": job["task"], "cond": job["patch_cond"], "n": len(rows),
                      **{k: oc.count(k) / len(rows) for k in ("B", "A", "other", "none")}})
