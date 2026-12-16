@@ -34,6 +34,8 @@ tokens, between "Task: " and the next ",").
 T088 (CALVIN, RLinf π0.5 checkpoints): prompts in the openpi pi0 text format "<bos>{instruction}\n" (no "Task: "
 prefix, no state) are recognised by the missing "Task: "; the instruction is then everything before the final "\n"
 and a source_map entry replaces the whole instruction. "Task: " prompts are handled exactly as before.
+T089 (VLABench, three real cameras): region cam3 = the third camera's 256 tokens (empty, i.e. masked, in the
+LIBERO / CALVIN layouts). VLABench slots: cam1 = "image" (camera 2), cam2 = "second_image" (camera 0), cam3 = wrist.
 T087 options (task-pair study):
 - source_map whose source has the same token count as the given prompt (one source): every region can be patched
   (word = the positions whose token differs). With a different count, image regions as before, plus kv "text" /
@@ -70,8 +72,8 @@ from typing import Any
 
 import torch
 
-REGIONS = ("word", "text_other", "text", "img", "cam1", "cam2", "all", "instr")
-IMG_REGIONS = ("img", "cam1", "cam2")
+REGIONS = ("word", "text_other", "text", "img", "cam1", "cam2", "cam3", "all", "instr")
+IMG_REGIONS = ("img", "cam1", "cam2", "cam3")
 N_IMG_TOK = 256  # SigLIP tokens per camera (224 px, patch 14)
 TC_ROOT = "/outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase1/full"
 _ACTIVE: dict[int, dict[str, Any]] = {}
@@ -92,12 +94,13 @@ def _regions(tokens: Any, src_tokens: Any, lmask: Any, pad: Any, instr: Any = No
         ins[:, off:] = instr.to(pad.device) & lmask.bool()
     img = pad.clone()
     img[:, off:] = False
-    cam1, cam2 = img.clone(), img.clone()
+    cam1, cam2, cam3 = img.clone(), img.clone(), img.clone()
     cam1[:, N_IMG_TOK:] = False
     cam2[:, :N_IMG_TOK] = False
     cam2[:, 2 * N_IMG_TOK:] = False
+    cam3[:, : 2 * N_IMG_TOK] = False
     return {"word": word, "text_other": text & ~word, "text": text, "img": img, "cam1": cam1, "cam2": cam2,
-            "all": pad, "instr": ins}
+            "cam3": cam3, "all": pad, "instr": ins}
 
 
 def _instr_mask(tk: Any, tokens: Any, masks: Any) -> Any:
