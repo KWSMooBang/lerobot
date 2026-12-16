@@ -31,6 +31,9 @@ closest (squared L2) to the given instruction's, skipping a source whose text is
 Regions: word (positions whose token differs), text_other (other valid text tokens, <bos> included), text, img
 (image tokens), cam1 / cam2 (agentview / wrist image tokens, 256 each), all, instr (T087: the instruction's own
 tokens, between "Task: " and the next ",").
+T088 (CALVIN, RLinf π0.5 checkpoints): prompts in the openpi pi0 text format "<bos>{instruction}\n" (no "Task: "
+prefix, no state) are recognised by the missing "Task: "; the instruction is then everything before the final "\n"
+and a source_map entry replaces the whole instruction. "Task: " prompts are handled exactly as before.
 T087 options (task-pair study):
 - source_map whose source has the same token count as the given prompt (one source): every region can be patched
   (word = the positions whose token differs). With a different count, image regions as before, plus kv "text" /
@@ -103,8 +106,12 @@ def _instr_mask(tk: Any, tokens: Any, masks: Any) -> Any:
     for i in range(tokens.shape[0]):
         ids = tokens[i][masks[i].bool()].tolist()
         text = tk.decode(ids[1:])  # without <bos>
-        s = text.index("Task: ") + len("Task: ")
-        e = text.index(",", s)
+        if "Task: " in text:
+            s = text.index("Task: ") + len("Task: ")
+            e = text.index(",", s)
+        else:  # T088: pi0 text format "{instruction}\n"
+            assert text.endswith("\n"), f"neither 'Task: ' nor pi0 prompt format: {text!r}"
+            s, e = 0, len(text) - 1
         offs = tk(text, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
         assert len(offs) == len(ids) - 1, "instruction span: tokenisation differs from the prompt"
         for j, (a, b) in enumerate(offs):
@@ -169,10 +176,15 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             ids = tokens[i][masks[i].bool()].tolist()
             text = tk.decode(ids[1:])  # without <bos>
             assert tk.encode(text, add_special_tokens=True) == ids, "prompt does not round-trip through the tokenizer"
-            hits = [t for t in src_map if f"Task: {t}," in text]
-            assert len(hits) == 1, f"no (or several) source_map instruction in {text!r}"
-            new = tk.encode(text.replace(f"Task: {hits[0]},", f"Task: {src_lists[hits[0]][j]},", 1),
-                            add_special_tokens=True)
+            if "Task: " in text:
+                hits = [t for t in src_map if f"Task: {t}," in text]
+                assert len(hits) == 1, f"no (or several) source_map instruction in {text!r}"
+                new = tk.encode(text.replace(f"Task: {hits[0]},", f"Task: {src_lists[hits[0]][j]},", 1),
+                                add_special_tokens=True)
+            else:  # T088: pi0 text format "{instruction}\n"
+                hits = [t for t in src_map if text == f"{t}\n"]
+                assert len(hits) == 1, f"no source_map instruction equal to {text!r}"
+                new = tk.encode(f"{src_lists[hits[0]][j]}\n", add_special_tokens=True)
             st.setdefault("src_self", {})[(j, i)] = src_lists[hits[0]][j] == hits[0]
             assert len(new) <= tokens.shape[1], "source prompt too long"
             src_tokens[i, : len(new)] = torch.tensor(new, device=tokens.device)
