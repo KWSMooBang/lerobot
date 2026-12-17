@@ -44,6 +44,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--source", default="VLABench/pi05-primitive-10task")  # T090: also gs://…/pi05_libero
+    ap.add_argument("--train-config", default="pi05_ft_vlabench_primitive")
     a = ap.parse_args()
 
     import openpi.models.gemma
@@ -117,8 +119,8 @@ def main():
     (out / "config.json").write_text(
         json.dumps(
             dict(
-                source="VLABench/pi05-primitive-10task",
-                train_config="pi05_ft_vlabench_primitive",
+                source=a.source,
+                train_config=a.train_config,
                 pi05=True,
                 action_dim=32,
                 action_horizon=10,
