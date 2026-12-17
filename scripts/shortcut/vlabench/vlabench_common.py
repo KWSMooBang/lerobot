@@ -18,6 +18,7 @@ import copy
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,11 @@ import numpy as np
 VLABENCH = Path("/workspace/VLABench")
 os.environ.setdefault("VLABENCH_ROOT", str(VLABENCH / "VLABench"))
 os.environ.setdefault("MUJOCO_GL", "egl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import egl_device  # noqa: E402
+
+egl_device.use_nvidia_egl()
+egl_device.pin_device()  # before dm_control makes its EGL display (EGL device order != GPU order)
 
 TASKS = (
     "select_painting",

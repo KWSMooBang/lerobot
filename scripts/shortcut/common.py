@@ -21,28 +21,11 @@ from typing import Any
 
 os.environ.setdefault("MUJOCO_GL", "egl")
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import egl_device  # noqa: E402
 
-def _use_nvidia_egl() -> None:
-    """This container ships libEGL_nvidia but glvnd only lists mesa, so MuJoCo renders on llvmpipe
-    (~100 ms per 360px frame vs <1 ms). Point glvnd at the NVIDIA vendor library via a user-level
-    vendor JSON; no system change. Must run before EGL is first loaded."""
-    if "__EGL_VENDOR_LIBRARY_FILENAMES" in os.environ:
-        return
-    vendor_dirs = ("/usr/share/glvnd/egl_vendor.d", "/etc/glvnd/egl_vendor.d")
-    if any(Path(d, "10_nvidia.json").exists() for d in vendor_dirs):
-        return
-    if not any(
-        Path(d, "libEGL_nvidia.so.0").exists() for d in ("/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu")
-    ):
-        return
-    vendor = Path.home() / ".cache" / "shortcut_libero" / "10_nvidia.json"
-    if not vendor.exists():
-        vendor.parent.mkdir(parents=True, exist_ok=True)
-        vendor.write_text('{"file_format_version":"1.0.0","ICD":{"library_path":"libEGL_nvidia.so.0"}}\n')
-    os.environ["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(vendor)
-
-
-_use_nvidia_egl()
+egl_device.use_nvidia_egl()  # before EGL is first loaded
+egl_device.pin_device()  # MUJOCO_EGL_DEVICE_ID = EGL index of the CUDA-visible GPU (EGL order != GPU order)
 
 SUITE_SHORT = {"libero_spatial": "spat", "libero_object": "obj", "libero_goal": "goal", "libero_10": "l10"}
 CONDITIONS = ("C0", "C1", "C2", "C3", "C4", "C5", "C6")
@@ -529,6 +512,8 @@ LIBERO_IMAGE_KEYS = ("observation.images.image", "observation.images.image2")
 def needs_libero_adapter(ckpt: str) -> bool:
     """True when the checkpoint was not trained on LIBERO keys (e.g. lerobot/pi05_base:
     base_0_rgb/left_wrist_0_rgb/right_wrist_0_rgb, 32-d state, no normalization stats)."""
+    if ckpt.startswith("openpi:"):  # T090: openpi checkpoints bring their own LIBERO inputs (libero_ckpt/openpi_libero)
+        return False
     import lerobot.policies  # noqa: F401  (registers policy config types)
     from lerobot.configs.policies import PreTrainedConfig
 
@@ -537,7 +522,8 @@ def needs_libero_adapter(ckpt: str) -> bool:
 
 
 def model_tag(ckpt: str) -> str:
-    known = {"lerobot/pi05_libero_finetuned": "pi05lib", "lerobot/pi05_base": "pi05base"}
+    known = {"lerobot/pi05_libero_finetuned": "pi05lib", "lerobot/pi05_base": "pi05base",
+             "openpi:pi05_libero": "pi05off"}  # T090: openpi's official LIBERO checkpoint
     return known.get(ckpt, re.sub(r"[^A-Za-z0-9]+", "-", ckpt.split("/")[-1]))
 
 
@@ -559,6 +545,13 @@ def load_policy(
     (HuggingFaceVLA/libero normalization stats, tokenizer settings) come from the adapter, so a
     non-LIBERO checkpoint sees exactly the inputs the LIBERO finetune sees.
     """
+    if ckpt.startswith("openpi:"):  # T090: openpi's official checkpoint with openpi inputs / outputs
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "libero_ckpt"))
+        import openpi_libero
+
+        if policy_type != "pi05" or libero_adapter:
+            raise ValueError(f"{ckpt}: --policy pi05 without an adapter")
+        return openpi_libero.load(ckpt, suite, n_action_steps, device)
     from lerobot.configs.policies import PreTrainedConfig
     from lerobot.envs.configs import LiberoEnv as LiberoEnvConfig
     from lerobot.envs.factory import make_env_pre_post_processors
@@ -654,6 +647,10 @@ def checkpoint_training_info(ckpt: str) -> dict[str, Any]:
     from huggingface_hub import HfApi, ModelCard, hf_hub_download
 
     info: dict[str, Any] = {"checkpoint": ckpt}
+    if ckpt.startswith("openpi:"):
+        info.update(source="gs://openpi-assets/checkpoints/pi05_libero", train_config="pi05_libero",
+                    training_mix="mixed-4-suites (physical-intelligence/libero), 30k steps from pi05_base")
+        return info
     try:
         info["revision"] = HfApi().model_info(ckpt).sha
     except Exception as e:
