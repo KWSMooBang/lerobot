@@ -141,6 +141,7 @@ def run(a: argparse.Namespace) -> None:
                 print(f"[skip] {p['id']} {c}: {e}", flush=True)
     print(f"{len(jobs)} jobs", flush=True)
     base = dict(os.environ, CUDA_VISIBLE_DEVICES=str(a.gpu), MUJOCO_EGL_DEVICE_ID=str(a.gpu))
+    base.setdefault("OMP_NUM_THREADS", "4")  # torch CPU pool defaults to 112 spinning threads per run_eval
 
     def one(job: tuple) -> None:
         p, c, spec = job

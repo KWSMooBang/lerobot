@@ -185,6 +185,7 @@ def run(a: argparse.Namespace) -> None:
         keep = set(a.ids.split(","))
         todo = [r for r in todo if r["id"] in keep]
     base = dict(os.environ, CUDA_VISIBLE_DEVICES=str(a.gpu), MUJOCO_EGL_DEVICE_ID=str(a.gpu))
+    base.setdefault("OMP_NUM_THREADS", "4")  # torch CPU pool defaults to 112 spinning threads per run_eval
     if a.wire:
         base["SC_WIRE"] = "1"
 
