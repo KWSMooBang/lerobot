@@ -13,6 +13,9 @@ Condition names (B = source, A = the given instruction):
   nec_<r>_L<a>-<b>       every key/value from B except region r (an image region) at layers a..b (uniqueness)
   res_<r>_s<s>_e<e>      residual: B's at region r entering VLM layer s, A's again entering layer e+1 (e = 17:
                          kept), the action expert's text keys/values pinned to A;  resnp_…: without the pin
+  attn_<r>[_L<a>-<b>]    item 5: B's VLM self-attention output (after o_proj) at image region r, at every layer
+                         (or a..b), the action expert's text keys/values pinned to A;  mlp_<r>…: B's MLP output;
+                         attnnp_… / mlpnp_…: without the pin
   <cond>@s<a>-<b>        the action expert reads the patched cache only at denoising steps a..b
   pre:<cond> / post:<cond>  patch only at calls where nothing / something is held
 word / instr / res need a B of the same token count; text with another count goes over every layer only.
@@ -97,6 +100,14 @@ def cond_spec(cond: str, pair: dict) -> dict:
         if e + 1 < 18:
             spec["resid"].append({"layer": e + 1, "region": region, "from": "target"})
         if head == "res":
+            spec["pin"] = [{"region": "text", "layers": ALL}]
+    elif head in ("attn", "mlp", "attnnp", "mlpnp"):
+        region, _, suf = rest.partition("_")
+        if region not in IMG:
+            raise ValueError(f"{cond}: attn / mlp patches at an image region only")
+        part = head[:-2] if head.endswith("np") else head
+        spec[part] = [{"layer": L, "region": region} for L in layers_of(suf)]
+        if not head.endswith("np"):
             spec["pin"] = [{"region": "text", "layers": ALL}]
     else:
         raise ValueError(f"unknown condition {cond!r}")

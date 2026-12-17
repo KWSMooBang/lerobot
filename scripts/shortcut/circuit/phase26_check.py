@@ -12,6 +12,9 @@ Every check compares action chunks that must be bit-identical:
   pin_all    resid L0 word + pin of every position and layer                  == A
   when_skip  kv all × all with "when" not matching CALL_STATE                 == A
   when_hit   kv all × all with "when" matching                                == B
+  eq_attn_mlp_all  same count, resid L0 word + attn and mlp outputs at every layer × all   == B   (item 5)
+  attn_mlp_pin     the same + pin of every position and layer                  == A
+  self_attn_img    source = the given instruction, attn + mlp × every layer at img          == A
 Usage: python phase26_check.py --wire <npz> --gpu 2   (or --device cpu)
 """
 
@@ -101,6 +104,15 @@ def main() -> None:
         "when_skip": (A, {"source_map": {A: B_EQ}, "kv": allkv, "when": {"grasped": True}}, "A"),
         "when_hit": (A, {"source_map": {A: B_EQ}, "kv": allkv, "when": {"grasped": False, "steps": [0, 300]}},
                      "B_EQ"),
+        "eq_attn_mlp_all": (A, {"source_map": {A: B_EQ}, "resid": [{"layer": 0, "region": "word"}],
+                                "attn": [{"layer": i, "region": "all"} for i in L],
+                                "mlp": [{"layer": i, "region": "all"} for i in L]}, "B_EQ"),
+        "attn_mlp_pin": (A, {"source_map": {A: B_EQ}, "resid": [{"layer": 0, "region": "word"}],
+                             "attn": [{"layer": i, "region": "all"} for i in L],
+                             "mlp": [{"layer": i, "region": "all"} for i in L],
+                             "pin": [{"region": "all", "layers": L}]}, "A"),
+        "self_attn_img": (A, {"source_map": {A: A}, "attn": [{"layer": i, "region": "img"} for i in L],
+                              "mlp": [{"layer": i, "region": "img"} for i in L]}, "A"),
     }
     rows = []
     for name, (sent, spec, want) in checks.items():
@@ -112,9 +124,13 @@ def main() -> None:
     # partial patches move the action somewhere in between (not a check, a sanity print)
     for name, spec in {"eq_kv_cam2_L12-14": {"source_map": {A: B_EQ}, "kv": [{"layers": [12, 13, 14],
                                                                                 "region": "cam2"}]},
-                       "eq_kv_steps0-4": {"source_map": {A: B_EQ}, "kv": allkv, "kv_steps": [0, 1, 2, 3, 4]}}.items():
+                       "eq_kv_steps0-4": {"source_map": {A: B_EQ}, "kv": allkv, "kv_steps": [0, 1, 2, 3, 4]},
+                       "ne_attn_img_all": {"source_map": {A: B_NE}, "attn": [{"layer": i, "region": "img"} for i in L],
+                                           "pin": [{"region": "text", "layers": L}]},
+                       "ne_mlp_img_all": {"source_map": {A: B_NE}, "mlp": [{"layer": i, "region": "img"} for i in L],
+                                          "pin": [{"region": "text", "layers": L}]}}.items():
         x = act(A, spec)
-        ax = ref["B_EQ"] - ref["A"]
+        ax = (ref["B_NE"] if name.startswith("ne_") else ref["B_EQ"]) - ref["A"]
         proj = float(((x - ref["A"]) * ax).sum() / (ax * ax).sum())
         print(f"{name:20s} proj on B−A {proj:.3f}", flush=True)
         rows.append(dict(check=name, want="between", max_abs=None, vs_other=None, proj=proj))

@@ -42,7 +42,8 @@ T087 options (task-pair study):
   "all" over all VLM layers: the action expert then also reads the source's text padding mask (the T071 hybrid).
 - "pin": [{"region": r, "layers": [...]}] — after the patched prefix pass, the keys/values the action expert reads at
   region r of those layers are reset to a clean (unpatched) pass of the given prompt, e.g. resid patches at text
-  while the action expert still reads A's text directly. Costs one more prefix pass per call.
+  while the action expert still reads A's text directly. Costs one more prefix pass per call. Any region, also with a
+  source of another token count (the clean pass has the given prompt's own layout).
 - resid "from": "target" — that layer's input at the region is set back to the clean pass of the given prompt
   (residual windows: B's residual entering layer s, A's again entering layer e + 1; entries of one layer apply in
   list order).
@@ -287,7 +288,7 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     def check_regions() -> None:  # T087: what a source of another token count allows
         if st.get("equal_len", True):
             return
-        for r in resid + mlp + attn + pins:
+        for r in resid + mlp + attn:  # pins reset to the clean pass of the given prompt: any region
             assert r["region"] in IMG_REGIONS, f"source of another token count: {r} needs equal lengths"
         for k in kv:
             if k["region"] in IMG_REGIONS:
