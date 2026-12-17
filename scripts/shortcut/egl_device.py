@@ -72,8 +72,9 @@ def visible_gpu_egl_index() -> int | None:
     return hits[0] if len(hits) == 1 else None
 
 
-def pin_device() -> int | None:
-    """Set MUJOCO_EGL_DEVICE_ID to the EGL index of the CUDA-visible GPU; returns it (None = left as is)."""
+def pin_device(robosuite: bool = True) -> int | None:
+    """Set MUJOCO_EGL_DEVICE_ID to the EGL index of the CUDA-visible GPU; returns it (None = left as is).
+    robosuite=False skips the robosuite import (VLABench / CALVIN processes never import robosuite)."""
     gpu = os.environ.get("CUDA_VISIBLE_DEVICES", "")
     if os.environ.get("MUJOCO_GL") != "egl" or not gpu.isdigit() or os.environ.get("SC_EGL_PIN") == "0":
         return None
@@ -82,7 +83,7 @@ def pin_device() -> int | None:
         print(f"[egl] no unique EGL device for CUDA_VISIBLE_DEVICES={gpu}; MUJOCO_EGL_DEVICE_ID left as is", flush=True)
         return None
     os.environ["MUJOCO_EGL_DEVICE_ID"] = gpu
-    if importlib.util.find_spec("robosuite") is not None:
+    if robosuite and importlib.util.find_spec("robosuite") is not None:
         import robosuite.utils.binding_utils  # noqa: F401  (its import-time check wants a CUDA id)
     os.environ["MUJOCO_EGL_DEVICE_ID"] = str(egl)
     return egl

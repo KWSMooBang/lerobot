@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import egl_device  # noqa: E402
 
 egl_device.use_nvidia_egl()
-egl_device.pin_device()  # before dm_control makes its EGL display (EGL device order != GPU order)
+egl_device.pin_device(robosuite=False)  # before dm_control makes its EGL display (EGL device order != GPU order)
 
 TASKS = (
     "select_painting",

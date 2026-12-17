@@ -117,6 +117,13 @@ def item_conds(item: str) -> dict[str, list[dict[str, Any]]]:
             "kv_cam13": [{"layers": allL, "region": r} for r in ("cam1", "cam3")],
             "kv_cam23": [{"layers": allL, "region": r} for r in ("cam2", "cam3")],
         }
+    if item == "2":  # which VLM layers of the image KV (CALVIN T088 item 2 windows)
+        return {
+            "kv_img_L14": [{"layers": [14], "region": "img"}],
+            "kv_img_w12-14": [{"layers": [12, 13, 14], "region": "img"}],
+            "kv_img_w8-15": [{"layers": list(range(8, 16)), "region": "img"}],
+            "kv_img_drop14": [{"layers": [x for x in allL if x != 14], "region": "img"}],
+        }
     raise ValueError(item)
 
 
