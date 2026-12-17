@@ -497,6 +497,13 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - 부수 발견: MUJOCO_EGL_DEVICE_ID 는 EGL 장치 순서 번호인데 이 서버는 GPU 0→EGL 2, 2→1, 3→0 — 그동안 GPU 0 작업은 GPU 3 에서, GPU 2 작업은 GPU 0 에서 렌더링 (8장 모두 RTX 4090 · 같은 driver 라 결과는 같음). egl_device.pin_device 로 고치고 GPU 0 벤치 · VLABench 만 이어서 재시작 (12fd86af).
 **판단**: keep — 공식 checkpoint 를 openpi 와 같은 결과 (suite 마다 ±1%p) 로 돌릴 수 있음. T046–T088 의 LIBERO 결과는 공식이 아닌 추가 미세조정 checkpoint (입력 형식 · 정규화가 공식과 다름) 의 것이므로, 핵심 결과 (T087) 는 공식 checkpoint 로 다시 확인 (T091). 한계: parity 는 smoke 12 frame.
 
+## T091 circuit tracing 29단계: T087 쌍 실험을 openpi 공식 pi05_libero 로 다시 — 기준선 · 개루프 screen · 영역 KV 가 finetuned 와 같음 (이미지 KV 0.86–0.91 · text 0.01) (VGI-102 RTX 4090 GPU 0·2, 2026-12-17–)
+- 코드 phase26_pairs · screen · patch `--checkpoint openpi:pi05_libero` (T090 어댑터), OMP_NUM_THREADS=4. 쌍 · 변형은 phase26 과 같음. 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase30/ (README.md).
+- 기준선 (follow / partial / shortcut / fail, 공식 vs finetuned): Goal train 90쌍 88 / 2 / 0 / 0 vs 87 / 3 / 0 / 0, compose 35쌍 3 / 14 / 8 / 10 vs 5 / 10 / 8 / 12, Object 50쌍 10 / 11 / 11 / 18 vs 11 / 7 / 12 / 20.
+- 개루프 screen (쌍 중앙값의 중앙값): Object 이미지 KV 0.70 (finetuned 0.63) · 손목 0.55 (0.49) · 0–11층 0.03 (0.03) · 0–15층 0.62 (0.60); Goal train 이미지 0.67 (0.69) · 손목 0.55 (0.39) · ≥ 12층 0.58 (0.48) · res_instr s = 3 / 5 / 8 0.63 / 0.40 / 0.14 (0.59 / 0.27 / 0.05).
+- 항목 1 (영역 KV 18층, follow 101쌍 × 10 episode, 실패 0): Goal train 88쌍 이미지 0.91 (86/88 쌍 ≥ 0.5; finetuned 0.93) · 손목 0.77 (74/88; 0.80) · agentview 0.00 · text 0.01 · word · instr 0.00–0.01; Object 10쌍 이미지 0.86 (10/10; 0.92) · 손목 0.44 (5/10; 0.39) · text 0.01; compose 3쌍 이미지 0.67 · 손목 0.17 (finetuned 5쌍 0.94 · 0.62).
+**판단**: 진행 중 — 공식 checkpoint 에서도 지시문은 이미지 KV 로만 동작 담당에 넘어감, Goal 은 손목 KV 로 대부분 (finetuned 와 같음). 개루프에선 공식이 손목 · 12층 이후 비중이 조금 더 크지만 폐루프 손목 효과는 같음 (0.77 vs 0.80). next: 항목 2–6 (층 창 · 필요조건, residual s · e sweep 17쌍, attention · MLP 출력, key · value · 잡기 전후 · denoising 축) GPU 0 · 2 에서 진행 중 (각 ≈ 2일).
+
 ## T060 DROID 준비: pi05_droid 로더 + DROID 앞 500 에피소드 (VGI-102 RTX 4090 GPU 0, 2026-12-07)
 - 코드 scripts/shortcut/droid/{droid_common.py (로더·frame 도구), download.py, norm_stats.json}. T017 (e4b9769f, 어느 branch 에도 없음) 의 DROID 입력 규약 (openpi norm stats q99+1e-6 = openpi quantile 산식, state·action 8차원, base = exterior_1_left, left_wrist = wrist_left, right_wrist 없음 → −1 + mask False, resize_with_pad 224) 을 옮김. e4b9769f 는 로컬 branch exp/sc-droid-keep 으로만 보존 (원격 push 안 함).
 - 체크포인트 lerobot/pi05_droid rev 72824c0a (로컬 HF 캐시). openpi JAX gs://openpi-assets/checkpoints/pi05_droid 12.4 GB → /data0/woosung/envs/openpi_cache (md5 전부 GCS 와 일치). 데이터 lerobot/droid_1.0.1 앞 500 에피소드 (meta 가 가리키는 파일만) → /data0/woosung/datasets/VLA-shortcut-exps/droid/droid_1.0.1, 3.0 GB, 영상까지 있는 에피소드 514개 / 153,300 frame.
