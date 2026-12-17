@@ -61,13 +61,15 @@ def make_config(device: str) -> Any:
     )
 
 
-def load_policy(ckpt: str = "primitive", device: str = "cuda", dtype: str = "bf16") -> tuple[Any, dict[str, Any]]:
-    """PI05Policy with the converted weights (strict: every key mapped, nothing left over)."""
+def load_policy(ckpt: str = "primitive", device: str = "cuda", dtype: str = "bf16",
+                cfg: Any = None) -> tuple[Any, dict[str, Any]]:
+    """PI05Policy with the converted weights (strict: every key mapped, nothing left over). `cfg` (T090): another
+    PI05Config for the same weights layout (e.g. the LIBERO features of openpi_libero.make_config)."""
     from lerobot.policies.pi05.modeling_pi05 import PI05Policy
     from safetensors.torch import load_file
 
     path = Path(CKPTS.get(ckpt, ckpt))
-    cfg = make_config(device)
+    cfg = cfg if cfg is not None else make_config(device)
     if dtype == "fp32":
         cfg.dtype = torch.float32
     policy = PI05Policy(cfg)

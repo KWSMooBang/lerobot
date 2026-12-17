@@ -128,6 +128,7 @@ def select_pairs(root: Path, sel: str) -> list[dict]:
 
 def run(a: argparse.Namespace) -> None:
     from collect import gpu_lock
+    from phase26_pairs import ckpt_args
 
     root = Path(a.root)
     out = root / "patch" / a.tag
@@ -152,7 +153,7 @@ def run(a: argparse.Namespace) -> None:
         env = dict(base, SC_PATCH=json.dumps(spec), SC_PATCH_LOG=str(jd / "patch_log.json"))
         cmd = [sys.executable, str(HERE.parent / "run_eval.py"), "--policy", "pi05", "--suite", p["suite"],
                "--condition", "custom", "--variants-dir", str(root / "variants"), "--variants", f"t_{p['id']}",
-               "--episodes", str(a.episodes), "--video", a.video, "--out", str(jd)]
+               "--episodes", str(a.episodes), "--video", a.video, "--out", str(jd), *ckpt_args(a.checkpoint)]
         t0 = time.time()
         with open(jd / "run.log", "a") as f:
             rc = subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.STDOUT, check=False).returncode
@@ -215,6 +216,7 @@ def main() -> None:
     ap.add_argument("--episodes", type=int, default=10)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--video", default="first:1")
+    ap.add_argument("--checkpoint", default=None, help="T090: e.g. openpi:pi05_libero (default: pi05lib)")
     a = ap.parse_args()
     if a.cmd == "specs":  # print the specs (dry run)
         for p in select_pairs(Path(a.root), a.pairs):

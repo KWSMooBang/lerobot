@@ -45,6 +45,7 @@ def main() -> None:
     ap.add_argument("--gpu", type=int, default=2)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--checkpoint", default=None, help="T090: e.g. openpi:pi05_libero (default: pi05lib)")
     a = ap.parse_args()
     if a.device == "cuda":
         os.environ["CUDA_VISIBLE_DEVICES"] = str(a.gpu)
@@ -55,8 +56,11 @@ def main() -> None:
     from collect import resolve_model
     from common import load_policy
 
-    m = resolve_model("pi05lib", Path("/outputs/VLA-shortcut-exps"))
-    policy, pre, *_ = load_policy("pi05", m["ckpt"], "libero_goal", 10, a.device, m["adapter"])
+    if a.checkpoint:  # T090: e.g. openpi:pi05_libero (pi0 prompt format "{instruction}\n")
+        policy, pre, *_ = load_policy("pi05", a.checkpoint, "libero_goal", 5, a.device)
+    else:
+        m = resolve_model("pi05lib", Path("/outputs/VLA-shortcut-exps"))
+        policy, pre, *_ = load_policy("pi05", m["ckpt"], "libero_goal", 10, a.device, m["adapter"])
     d = np.load(a.wire)
     c = a.call
     img = torch.from_numpy(d["image"][c]).permute(2, 0, 1).float().div(255)

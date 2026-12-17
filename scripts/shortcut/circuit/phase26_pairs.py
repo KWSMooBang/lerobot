@@ -101,6 +101,14 @@ GOAL_CHANGE = {frozenset(p): "dest" for p in [(1, 8), (1, 4), (4, 8), (2, 9)]} |
 SETS = ("self", "train", "object", "compose")
 
 
+
+def ckpt_args(ckpt: str | None) -> list[str]:
+    """run_eval arguments for a checkpoint other than the default pi05lib (T090: openpi's official pi05_libero runs
+    its own setting, a 10-step chunk replanned every 5 steps)."""
+    if not ckpt:
+        return []
+    return ["--checkpoint", ckpt, "--n-action-steps", "5" if ckpt.startswith("openpi:") else "10"]
+
 def obj_instr(o: str) -> str:
     return f"pick up the {o.replace('_', ' ')} and place it in the basket"
 
@@ -188,7 +196,7 @@ def run(a: argparse.Namespace) -> None:
         jd.mkdir(parents=True, exist_ok=True)
         cmd = [sys.executable, str(HERE.parent / "run_eval.py"), "--policy", "pi05", "--suite", r["suite"],
                "--condition", "custom", "--variants-dir", str(out / "variants"), "--variants", r["id"],
-               "--episodes", str(a.episodes), "--video", a.video, "--out", str(jd)]
+               "--episodes", str(a.episodes), "--video", a.video, "--out", str(jd), *ckpt_args(a.checkpoint)]
         t0 = time.time()
         with open(jd / "run.log", "a") as f:
             rc = subprocess.run(cmd, env=base, stdout=f, stderr=subprocess.STDOUT, check=False).returncode
@@ -265,6 +273,7 @@ def main() -> None:
     ap.add_argument("--episodes", type=int, default=10)
     ap.add_argument("--video", default="first:1")
     ap.add_argument("--no-wire", dest="wire", action="store_false", help="do not keep the policy-call observations")
+    ap.add_argument("--checkpoint", default=None, help="T090: e.g. openpi:pi05_libero (default: pi05lib)")
     a = ap.parse_args()
     {"specs": specs, "run": run, "summarize": summarize}[a.cmd](a)
 

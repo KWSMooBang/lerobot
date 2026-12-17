@@ -106,8 +106,11 @@ def run(args: argparse.Namespace) -> None:
     tk = load_tokenizer()
     with ExitStack() as stack:
         gpu_lock(stack, [args.gpu], allow_any=True)  # GPU 2: explicit instruction for this task
-        m = resolve_model("pi05lib", Path("/outputs/VLA-shortcut-exps"))
-        policy, pre, *_ = load_policy("pi05", m["ckpt"], "libero_goal", 10, "cuda", m["adapter"])
+        if args.checkpoint:  # T090: e.g. openpi:pi05_libero (its own 10-step chunk; replan 5)
+            policy, pre, *_ = load_policy("pi05", args.checkpoint, "libero_goal", 5, "cuda")
+        else:
+            m = resolve_model("pi05lib", Path("/outputs/VLA-shortcut-exps"))
+            policy, pre, *_ = load_policy("pi05", m["ckpt"], "libero_goal", 10, "cuda", m["adapter"])
         model = policy.model
         lm = model.paligemma_with_expert.paligemma.model.language_model
         prefix, sample, _ = listen_tools(policy)
@@ -397,6 +400,7 @@ def main() -> None:
     ap.add_argument("--out-name", default="screen", help="output folder under the root (smoke: screen_smoke)")
     ap.add_argument("--limit-a", type=int, default=0)
     ap.add_argument("--limit-frames", type=int, default=0)
+    ap.add_argument("--checkpoint", default=None, help="T090: e.g. openpi:pi05_libero (default: pi05lib)")
     a = ap.parse_args()
     {"run": run, "summarize": summarize}[a.cmd](a)
 
