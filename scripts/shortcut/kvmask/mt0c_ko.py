@@ -132,7 +132,7 @@ def summarize(_a: argparse.Namespace) -> None:
             if c in t.index:
                 g.setdefault(r, {})[b] = round(float(t.loc[c, ("drop", s)]), 3)
         if g:
-            grid = pd.DataFrame(g).T[["L0-7", "L8-11", "L12-15", "L16-17"]]
+            grid = pd.DataFrame(g).T.reindex(columns=["L0-7", "L8-11", "L12-15", "L16-17"])
             grid.to_csv(OUT / f"grid_{s}.csv")
             print(f"\n{s}: success drop per cell\n{grid.to_string()}")
 
