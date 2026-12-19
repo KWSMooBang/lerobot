@@ -8,6 +8,7 @@ action expert reads the instruction, T087 / T091) with
   vgoal<k>   Δv inside the goal subspace U_k                      → the instruction / goal content was lost
   vrest<k>   Δv outside it (Δv (I − U Uᵀ))                         → the scene / geometry content was wrong
   vrand<k>   Δv inside a random k-dim subspace                     → control for vgoal
+  rec        no patch; records Δv's second moment (share: how much of Δv lies inside U_k vs a random subspace)
   kvfull     keys and values (reference: also where to look)
 U_k = top-k eigenvectors, per VLM layer, of the second moment of v_B − v_A at image tokens over follow pairs
 (T091 pairs, official checkpoint; T058: the goal signal sits in 16–64 of the 256 value dimensions).
@@ -63,6 +64,9 @@ def patch_spec(cond: str) -> dict | None:
         return None
     if cond == "twinnoop":  # the twin pass runs, nothing is patched (= base bitwise; checks the twin render)
         return {"source": "twin", "kv": [{"layers": READ, "region": "img", "apply": False}]}
+    if cond == "rec":  # no patch; record Δv = v_clean − v_pert (image tokens, read layers) → share inside U_k
+        return {"source": "twin", "kv": [{"layers": READ, "region": "img", "part": "v", "apply": False,
+                                          "record": "{JD}/dv.npz"}]}
     if cond == "kvfull":
         return {"source": "twin", "kv": [{"layers": READ, "region": "img"}]}
     if cond == "vfull":
@@ -182,9 +186,35 @@ def run(a: argparse.Namespace) -> None:
                 jd = OUT / "run" / s / p / c
                 env = {"SC_PERTURB": json.dumps(PERTS[p])}
                 if (spec := patch_spec(c)) is not None:
-                    env.update(SC_PATCH=json.dumps(spec), SC_PATCH_LOG=str(jd / "patch_log.json"))
+                    env.update(SC_PATCH=json.dumps(spec).replace("{JD}", str(jd)),
+                               SC_PATCH_LOG=str(jd / "patch_log.json"))
                 jobs.append((jd, eval_cmd(s, jd, a), env))
     _run_jobs(a, jobs)
+
+
+def share(_a: argparse.Namespace) -> None:
+    """Share of the twin difference Δv (rec runs) inside the goal subspace U_k vs a random k-dim subspace."""
+    import numpy as np
+
+    U = np.load(OUT / "basis" / "U.npz")
+    out = {}
+    for f in sorted(OUT.glob("run/*/*/rec/dv.npz")):
+        z = np.load(f)
+        key = "/".join(f.parent.parent.relative_to(OUT / "run").parts)
+        res = {}
+        for k in (16, 32, 64):
+            g = r = tot = 0.0
+            for L in READ:
+                m2 = z[f"m2_{L}"]
+                Q, _ = np.linalg.qr(np.random.default_rng(L).standard_normal((m2.shape[0], k)))
+                Uk = U[f"U{L}"][:, :k]
+                g += float(np.trace(Uk.T @ m2 @ Uk))
+                r += float(np.trace(Q.T @ m2 @ Q))
+                tot += float(np.trace(m2))
+            res[f"k{k}"] = {"goal": round(g / tot, 3), "random": round(r / tot, 3)}
+        out[key] = res
+    (OUT / "twin_share.json").write_text(json.dumps(out, indent=1))
+    print(json.dumps(out, indent=1))
 
 
 def summarize(_a: argparse.Namespace) -> None:
@@ -224,7 +254,7 @@ def summarize(_a: argparse.Namespace) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["basis-run", "basis", "calib", "run", "summarize"])
+    ap.add_argument("cmd", choices=["basis-run", "basis", "calib", "run", "summarize", "share"])
     ap.add_argument("--gpu", type=int, default=1)
     ap.add_argument("--suites", default="libero_goal,libero_object")
     ap.add_argument("--tasks", default="0-9")
@@ -236,7 +266,8 @@ def main() -> None:
     ap.add_argument("--video", default="first:1")
     ap.add_argument("--no-lock", action="store_true")
     a = ap.parse_args()
-    {"basis-run": basis_run, "basis": basis, "calib": calib, "run": run, "summarize": summarize}[a.cmd](a)
+    {"basis-run": basis_run, "basis": basis, "calib": calib, "run": run, "summarize": summarize,
+     "share": share}[a.cmd](a)
 
 
 if __name__ == "__main__":
