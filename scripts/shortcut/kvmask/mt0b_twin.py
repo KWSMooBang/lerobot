@@ -50,6 +50,11 @@ PERTS = {
     "dim": {"light": {"diffuse": 0.25, "ambient": 0.0}}, "warm": {"light": {"color": [1.3, 0.7, 0.4]}},
     "side": {"light": {"dir": [1, 0, -0.3]}},
     "noise20": {"noise": {"gaussian": 20}}, "noise40": {"noise": {"gaussian": 40}},
+    # stronger levels (2026-12-19 calibration: the levels above leave success at 0.73–1.0)
+    "yaw45": {"camera": {"yaw": 45}}, "yaw-45": {"camera": {"yaw": -45}}, "yaw60": {"camera": {"yaw": 60}},
+    "pitch30": {"camera": {"pitch": 30}}, "dist1.6": {"camera": {"dist": 1.6}},
+    "dim10": {"light": {"diffuse": 0.1, "ambient": 0.0}}, "warm2": {"light": {"color": [1.6, 0.5, 0.2]}},
+    "noise80": {"noise": {"gaussian": 80}},
 }
 
 
