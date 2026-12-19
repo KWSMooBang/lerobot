@@ -141,6 +141,11 @@ def load(ckpt: str, suite: str, n_action_steps: int, device: str = "cuda") -> tu
         import patch_hooks
 
         meta.update(patch_hooks.patch_from_env(policy, spec))
+    if spec := os.environ.get("SC_KO"):  # KV-masking stage 0-c: action-expert attention knockout of prefix regions
+        sys.path.insert(0, str(HERE.parent / "kvmask"))
+        import ko_hooks
+
+        meta.update(ko_hooks.ko_from_env(policy, spec))
     tokenizer = load_tokenizer()
     env_cfg = LiberoEnvConfig(task=suite, observation_height=RES, observation_width=RES)  # openpi: 256
     env_pre, env_post = make_env_pre_post_processors(env_cfg=env_cfg, policy_cfg=cfg)

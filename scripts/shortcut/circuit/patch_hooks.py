@@ -53,6 +53,10 @@ T087 options (task-pair study):
   (something held by both fingers; env step in [s0, s1)); run_eval fills CALL_STATE before every new action chunk.
   Other calls run exactly unpatched (no source pass).
 
+KV-masking 0-b: "source": "twin" (instead of swap / source_map) — the source prefix is the same prompt on the images
+of run_eval's CALL_STATE["twin_batch"] (the current state rendered without the SC_PERTURB perturbation); kv
+"proj_complement": true with "proj" patches the part of Δv outside the subspace (v_tgt + Δv (I − U Uᵀ)).
+
 SC_PATCH='<json>' (or a path):
     {"swap": [[" stove", " plate"]],
      "resid": [{"layer": 8, "region": "img"}],
@@ -147,7 +151,8 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     tk = load_tokenizer()
     swaps = []
     src_map = dict(spec.get("source_map", {}))
-    assert bool(src_map) != bool(spec.get("swap")), "give either swap or source_map"
+    twin = spec.get("source") == "twin"  # KV-masking 0-b: source = the same prompt on the clean twin render
+    assert twin + bool(src_map) + bool(spec.get("swap")) == 1, "give one of swap, source_map, source: twin"
     for a, b in spec.get("swap", []):
         ia, ib = tk.encode(a, add_special_tokens=False), tk.encode(b, add_special_tokens=False)
         assert len(ia) == len(ib) == 1, f"swap words must be single tokens: {a!r} {ia}, {b!r} {ib}"
@@ -203,6 +208,14 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             return orig_embed(images, img_masks, tokens, masks, *a, **kw)
         stats["when"]["patched"] += 1
         instr = _instr_mask(tk, tokens.cpu(), masks.cpu())
+        if twin:  # same tokens; images of the unperturbed render of the same state (run_eval fills twin_batch)
+            o = orig_embed(images, img_masks, tokens, masks, *a, **kw)
+            tim, tmask = policy._preprocess_images(CALL_STATE["twin_batch"])
+            st["src_embs"] = orig_embed(tim, tmask, tokens, masks, *a, **kw)[0]
+            st["equal_len"] = True
+            st["regions"] = _regions(tokens, tokens, masks, o[1], instr)
+            stats["twin"]["calls"] += 1
+            return o
         if src_map:
             srcs = [source_prompt(tokens, masks, j) for j in range(n_src)]  # batch row j·B + i: source j, sample i
             src_tokens, src_masks = torch.cat([x[0] for x in srcs]), torch.cat([x[1] for x in srcs])
@@ -397,7 +410,10 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                         assert c == 1.0, "coef with proj is not supported"
                         U = _basis(k, L, lay.values.shape[-1]).to(lay.values.device)
                         dv = slay.values.float() - lay.values.float()
-                        new_v = (lay.values.float() + (dv @ U) @ U.T).to(lay.values.dtype)
+                        dvU = (dv @ U) @ U.T
+                        if k.get("proj_complement"):  # KV-masking 0-b: the change outside the subspace instead
+                            dvU = dv - dvU
+                        new_v = (lay.values.float() + dvU).to(lay.values.dtype)
                     if "rotate" in k:  # T080 control: the same per-token change turned by a fixed random rotation
                         Q = _rotation(int(k["rotate"]), L, lay.values.shape[-1]).to(lay.values.device)
                         dv = slay.values.float() - lay.values.float()

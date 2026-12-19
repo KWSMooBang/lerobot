@@ -467,6 +467,10 @@ def run_episode(
             wire["t"].append(n_step)
         if (ph := sys.modules.get("patch_hooks")) is not None and len(getattr(policy, "_action_queue", ())) == 0:
             ph.CALL_STATE.update(step=n_step, grasped=bool(ep.grasped and ep.grasped[-1]))  # T087 patch "when"
+            if hasattr(env, "twin_clean_obs"):  # KV-masking 0-b: the same state rendered unperturbed (patch source)
+                tb = preprocess_observation(_batchify(env.twin_clean_obs()))
+                tb["task"] = [v.instruction]
+                ph.CALL_STATE["twin_batch"] = pre(env_pre(tb))
         batch = pre(batch)
         with torch.inference_mode():
             action = policy.select_action(batch)
@@ -792,6 +796,22 @@ def run_meta(
 
 
 def make_env(
+    args: argparse.Namespace,
+    suite: Any,
+    task_id: int,
+    max_steps: int,
+    inf_meta: dict,
+    variant: Variant | None = None,
+) -> Any:
+    if os.environ.get("SC_PERTURB"):  # KV-masking 0-b: LIBERO-Plus-style visual perturbation + clean twin render
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "kvmask"))
+        from perturb import maybe_perturb
+
+        return maybe_perturb(_make_env(args, suite, task_id, max_steps, inf_meta, variant))
+    return _make_env(args, suite, task_id, max_steps, inf_meta, variant)
+
+
+def _make_env(
     args: argparse.Namespace,
     suite: Any,
     task_id: int,

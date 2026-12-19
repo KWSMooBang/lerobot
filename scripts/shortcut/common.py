@@ -625,6 +625,11 @@ def load_policy(
         import patch_hooks
 
         meta.update(patch_hooks.patch_from_env(policy, spec))
+    if spec := os.environ.get("SC_KO"):  # KV-masking stage 0-c: action-expert attention knockout of prefix regions
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "kvmask"))
+        import ko_hooks
+
+        meta.update(ko_hooks.ko_from_env(policy, spec))
     tokenizer = load_tokenizer()
     pre, post = make_pre_post_processors(
         policy_cfg=cfg,
