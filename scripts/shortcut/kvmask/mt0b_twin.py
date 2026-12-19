@@ -213,6 +213,27 @@ def share(_a: argparse.Namespace) -> None:
                 tot += float(np.trace(m2))
             res[f"k{k}"] = {"goal": round(g / tot, 3), "random": round(r / tot, 3)}
         out[key] = res
+    # the perturbation's own principal subspace (Goal yaw30 + pitch15) vs U_k: overlap and cross-captured energy
+    recs = [OUT / "run" / "libero_goal" / p / "rec" / "dv.npz" for p in ("yaw30", "pitch15")]
+    if all(f.exists() for f in recs):
+        P = {L: sum(np.load(f)[f"m2_{L}"] for f in recs) for L in READ}
+        G = {L: sum(np.load(f)[f"m2_{L}"] for f in sorted((OUT / "basis" / "rec").glob("*/dv.npz"))) for L in READ}
+        Vp = {}
+        for L in READ:
+            w, V = np.linalg.eigh(P[L])
+            Vp[L] = V[:, np.argsort(w)[::-1]]
+        np.savez(OUT / "basis" / "Upert.npz", **{f"U{L}": Vp[L].astype(np.float32) for L in READ})
+        cross = {}
+        for k in (16, 32, 64):
+            tg = sum(np.trace(G[L]) for L in READ)
+            cross[f"k{k}"] = {
+                "overlap": round(float(np.mean([np.linalg.norm(U[f"U{L}"][:, :k].T @ Vp[L][:, :k]) ** 2 / k
+                                                for L in READ])), 3),
+                "goal_dv_in_pert_topk": round(float(sum(np.trace(Vp[L][:, :k].T @ G[L] @ Vp[L][:, :k])
+                                                        for L in READ) / tg), 3),
+                "goal_dv_in_own_topk": round(float(sum(np.trace(U[f"U{L}"][:, :k].T @ G[L] @ U[f"U{L}"][:, :k])
+                                                       for L in READ) / tg), 3)}
+        out["_pert_vs_goal_subspace"] = cross
     (OUT / "twin_share.json").write_text(json.dumps(out, indent=1))
     print(json.dumps(out, indent=1))
 
