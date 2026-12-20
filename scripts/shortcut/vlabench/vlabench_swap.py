@@ -117,13 +117,19 @@ def scenes(a: argparse.Namespace) -> None:
             moved = entity_of(task, comps, o["x"]) + entity_of(task, comps, o["y"])
             rec: dict[str, Any] = {}
             pos = {}
-            for lay, cfg in (("L1", cfg1), ("L2", cfg2)):
-                env = vc.make_env(task, cfg)
-                (img, sec, wr), ee = vc.observe(env)
-                pos[lay] = world_xy(env, moved)
-                env.close()
-                rec[f"{lay}_image"], rec[f"{lay}_second_image"], rec[f"{lay}_wrist"] = img, sec, wr
-                rec[f"{lay}_ee"] = ee
+            try:
+                for lay, cfg in (("L1", cfg1), ("L2", cfg2)):
+                    env = vc.make_env(task, cfg)
+                    (img, sec, wr), ee = vc.observe(env)
+                    pos[lay] = world_xy(env, moved)
+                    env.close()
+                    rec[f"{lay}_image"], rec[f"{lay}_second_image"], rec[f"{lay}_wrist"] = img, sec, wr
+                    rec[f"{lay}_ee"] = ee
+            except Exception as e:  # e.g. dm_control PhysicsError: the swapped layout does not settle
+                print(f"{task}__e{o['ep']:02d}: {type(e).__name__} -> REJECT", flush=True)
+                index["rejected"].append({**o, "error": f"{type(e).__name__}: {e}"[:300]})
+                index_path.write_text(json.dumps(index, indent=1))
+                continue
             ex, ey = entity_of(task, comps, o["x"])[0], entity_of(task, comps, o["y"])[0]
             err = max(float(np.linalg.norm(np.subtract(pos["L2"][ex], pos["L1"][ey]))),
                       float(np.linalg.norm(np.subtract(pos["L2"][ey], pos["L1"][ex]))))
