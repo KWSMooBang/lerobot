@@ -174,6 +174,10 @@ _configured_env: str | None = None  # libero_env tag this interpreter's LIBERO w
 
 def libero_env_tag() -> str:
     """'raw' (SC_LIBERO_RAW=1, the env of the P1 pilot) or 'fix-<LIBERO_FIX>-<hash of the init patch>'."""
+    if os.environ.get("SC_LIBERO_PLUS", "0") == "1":  # LIBERO-Plus in-process (libero_plus_inproc.py)
+        from libero_plus_inproc import env_tag
+
+        return env_tag()
     if libero_raw():
         return "raw"
     patch_key = hashlib.sha1(INIT_PATCH.read_bytes(), usedforsecurity=False).hexdigest()[:8]

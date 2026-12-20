@@ -90,10 +90,19 @@ def runs_to_max_steps(condition: str) -> bool:
     return condition in DUAL_GOAL_CONDITIONS or condition == CUSTOM
 
 
+PLUS = os.environ.get("SC_LIBERO_PLUS", "0") == "1"
+
+
 @cache
 def libero() -> SimpleNamespace:
-    """LIBERO imports, deferred so the mock backend (CPU tests) runs without LIBERO assets."""
-    ensure_libero_config()
+    """LIBERO imports, deferred so the mock backend (CPU tests) runs without LIBERO assets.
+    SC_LIBERO_PLUS=1: the LIBERO-Plus fork instead (libero_plus_inproc.py; --tasks = Plus task ids, C0 only)."""
+    if PLUS:
+        import libero_plus_inproc
+
+        libero_plus_inproc.bootstrap()
+    else:
+        ensure_libero_config()
     from libero.libero import get_libero_path
     from libero.libero.envs.bddl_utils import robosuite_parse_problem
 
@@ -658,6 +667,18 @@ def suite_tasks(args: argparse.Namespace) -> tuple[Any, dict[int, dict[str, Any]
     lib = libero()
     suite = lib.get_suite(args.suite)
     bddl_root = Path(lib.get_libero_path("bddl_files"))
+    if PLUS:  # 2402–2591 variants: the clean instruction (no file-name suffix); no scene grouping
+        import libero_plus_inproc
+
+        tasks = {
+            i: {
+                "task_id": i,
+                "original": libero_plus_inproc.instruction(args.suite, t.name),
+                "bddl": str(bddl_root / t.problem_folder / t.bddl_file),
+            }
+            for i, t in enumerate(suite.tasks)
+        }
+        return suite, tasks, dict.fromkeys(tasks, 0)  # scene_k 0 = not computed
     tasks = {
         i: {"task_id": i, "original": t.language, "bddl": str(bddl_root / t.problem_folder / t.bddl_file)}
         for i, t in enumerate(suite.tasks)
@@ -743,6 +764,12 @@ def plan_variants(spec: RunSpec, tokenizer: Any) -> list[tuple[int, list[Variant
         return plan_custom(args.suite, ids, args.variants_dir, args.backend, env_tag, ep_path, phr)
     restrict = set(args.variants.split(",")) if args.variants else None
     out = []
+    if PLUS:  # Plus task ids are not the instruction set's: the variant's own (clean) instruction, C0 only
+        if args.condition != "C0":
+            raise SystemExit("SC_LIBERO_PLUS=1 runs --condition C0 only")
+        return [
+            (t, [Variant("C0", "orig", instr_set["_suite_tasks"][t]["original"])]) for t in parse_range(args.tasks)
+        ]
     for task_id in parse_range(args.tasks):
         suite_task = instr_set["_suite_tasks"][task_id]
         entry = instr_set["_by_task"].get(task_id)
@@ -839,6 +866,7 @@ def _make_env(
         observation_width=inf_meta["env_observation_hw"][1],
         control_mode=inf_meta["control_mode"],
         episode_length=max_steps,
+        is_libero_plus=PLUS,
     )
 
 
