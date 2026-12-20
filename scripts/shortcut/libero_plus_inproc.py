@@ -73,6 +73,10 @@ def bootstrap() -> dict[str, Any]:
 
         _stub_wand()
         has_wand = False
+    import numpy as np
+
+    if "float_" not in np.__dict__:  # the fork's fog noise (env_wrapper.plasma_fractal) uses np.float_ (NumPy < 2)
+        np.float_ = np.float64  # type: ignore[attr-defined]
     import libero.libero as ll
 
     assert Path(ll.__file__).is_relative_to(SRC), ll.__file__
