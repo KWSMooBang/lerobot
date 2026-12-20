@@ -42,12 +42,19 @@ IMAGE_KEYS = ("observation.images.image", "observation.images.image2")
 RES = 256  # examples/libero/main.py LIBERO_ENV_RESOLUTION (lerobot's LIBERO default renders 360)
 
 
+KVMASK = "openpi:kvmask="  # openpi:kvmask=<dir>: pi05_libero + the trained weights of kvmask/train_kvmask.py
+
+
+def base_ckpt(ckpt: str) -> str:
+    return "openpi:pi05_libero" if ckpt.startswith(KVMASK) else ckpt
+
+
 def is_openpi(ckpt: str) -> bool:
-    return ckpt in CKPTS
+    return base_ckpt(ckpt) in CKPTS
 
 
 def norm_stats(ckpt: str = "openpi:pi05_libero") -> dict[str, np.ndarray]:
-    a = json.loads((CKPTS[ckpt] / NORM_REL).read_text())["norm_stats"]["actions"]
+    a = json.loads((CKPTS[base_ckpt(ckpt)] / NORM_REL).read_text())["norm_stats"]["actions"]
     return {k: np.asarray(a[k], dtype=np.float64) for k in ("q01", "q99", "mean", "std")}
 
 
@@ -128,7 +135,18 @@ def load(ckpt: str, suite: str, n_action_steps: int, device: str = "cuda") -> tu
     from lerobot.envs.factory import make_env_pre_post_processors
 
     cfg = make_config(device, n_action_steps)
-    policy, lmeta = load_converted(str(CKPTS[ckpt]), device, cfg=cfg)
+    policy, lmeta = load_converted(str(CKPTS[base_ckpt(ckpt)]), device, cfg=cfg)
+    if ckpt.startswith(KVMASK):  # overlay the fine-tuned parameters (EMA) saved by train_kvmask.py
+        from safetensors.torch import load_file
+
+        d = Path(ckpt[len(KVMASK):])
+        sd = load_file(str(d / "trainable.safetensors"))
+        own = policy.state_dict()
+        bad = sorted(k for k in sd if k not in own or own[k].shape != sd[k].shape)
+        if bad:
+            raise RuntimeError(f"{d}: keys not in the model: {bad[:5]}")
+        policy.load_state_dict({k: v.to(own[k].dtype) for k, v in sd.items()}, strict=False)
+        lmeta.update(kvmask_dir=str(d), kvmask_keys=len(sd), kvmask_train=json.loads((d / "train.json").read_text()))
     meta: dict[str, Any] = {
         "policy_type": "pi05", "checkpoint_format": "openpi (pi05_libero, converted)", **lmeta,
         "chunk_size": CHUNK, "n_action_steps": n_action_steps, "num_inference_steps": 10,
