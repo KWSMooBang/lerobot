@@ -29,7 +29,11 @@ from PIL import Image
 
 ROOT = Path("/data0/woosung/vlabench_pi05")
 CKPTS = {"primitive": ROOT / "torch"}
-NORM = ROOT / "ckpt/assets/vlabench/vlabench_ft_primitive/norm_stats.json"
+# the JAX checkpoint's norm stats; vlabench_convert.py copies its assets next to the converted weights (only that
+# copy moved to VGI-104)
+NORM = next((p for p in (ROOT / "ckpt/assets/vlabench/vlabench_ft_primitive/norm_stats.json",
+                         ROOT / "torch/assets/vlabench/vlabench_ft_primitive/norm_stats.json") if p.exists()),
+            ROOT / "ckpt/assets/vlabench/vlabench_ft_primitive/norm_stats.json")
 CHUNK = 10
 REPLAN = 5
 ACTION_DIM = 7
