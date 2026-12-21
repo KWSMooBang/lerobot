@@ -11,6 +11,9 @@ on the normalised 50 × 7 action chunk. Conditions:
   denoising steps               B's whole cache (kv all) or cam2 × every layer, read only at steps 0–4 or 5–9
   item 2 mode (--windows l0)    instead of all the above: cam2 / img kv over every layer window [a, b] with a >= l0,
                                 every layer but one, and the --loo-window window but one
+  denoising-step mode (--steps-mode, T093 item 2): instead of all the above, B's keys/values (all · img · cam2,
+                                every layer) read by the action expert only at denoising step k, at steps 0..k,
+                                or at steps k..9 (k = 0..9); the other steps read A's
   residual windows (item 4)     same token count only: the instruction tokens' residual entering layer s is B's
                                 and from layer e+1 on A's again (e = 17: never reverted), every 0 ≤ s ≤ e ≤ 17;
                                 the action expert's text keys/values stay A's (pin). word sweep (e = 17) too.
@@ -100,6 +103,8 @@ def run(args: argparse.Namespace) -> None:
 
     pairs = pd.read_csv(root / "pairs.csv")
     pairs = pairs[(pairs.set != "self") & pairs.suite.isin(args.suites.split(","))]
+    if args.pair_ids:
+        pairs = pairs[pairs.id.isin(args.pair_ids.split(","))]
     groups = list(pairs.groupby(["suite", "a"]))
     if args.limit_a:
         groups = groups[: args.limit_a]
@@ -235,6 +240,10 @@ def run(args: argparse.Namespace) -> None:
                         regs = {nm: torch.zeros(lp, dtype=torch.bool, device=pad.device) for nm in CAM}
                         for nm, (p0, p1) in CAM.items():
                             regs[nm][p0:min(p1, off)] = True
+                        if args.steps_mode:  # T093 item 2: only the denoising-step conditions below
+                            regs["all"] = pad[0] | pad[jb]
+                            step_rows.append((jb, p["id"], regs))
+                            continue
                         if args.windows >= 0:  # item 2: contiguous layer windows and leave-one-out (cam2, img)
                             w0, w1 = (int(x) for x in args.loo_window.split("-"))
                             for nm in ("cam2", "img"):
@@ -271,18 +280,25 @@ def run(args: argparse.Namespace) -> None:
                             for part in ("k", "v"):
                                 specs.append((0, jb, None, regs[nm], part, False))
                                 keys.append((p["id"], f"{part}_{nm}"))
-                        step_rows.append((jb, p["id"], regs["cam2"]))
+                        step_rows.append((jb, p["id"], regs))
                     H = torch.cat([sample_b(*hyb(P, specs[i : i + 48]), noise)  # 48 hybrid caches at a time
-                                   for i in range(0, len(specs), 48)])
+                                   for i in range(0, len(specs), 48)]) if specs else None
                     # denoising-step conditions: B's whole cache, or cam2 × every layer, at steps 0–4 / 5–9
                     S = {}
                     allpos = pad[0].clone() | True
-                    for nm_steps, stp in ((("s0-4", set(range(5))), ("s5-9", set(range(5, 10))))
-                                          if step_rows else ()):
-                        sp_all = [(0, jb, None, allpos, "kv", True) for jb, _, _ in step_rows]
-                        sp_c2 = [(0, jb, None, c2, "kv", False) for jb, _, c2 in step_rows]
+                    if args.steps_mode:
+                        step_sets = [(f"s{k}", {k}) for k in range(nsteps)] + \
+                            [(f"s0-{k}", set(range(k + 1))) for k in range(1, nsteps)] + \
+                            [(f"s{k}-{nsteps - 1}", set(range(k, nsteps))) for k in range(1, nsteps - 1)]
+                        step_regions = ("all", "img", "cam2")
+                    else:
+                        step_sets = [("s0-4", set(range(5))), ("s5-9", set(range(5, 10)))]
+                        step_regions = ("all", "cam2")
+                    for nm_steps, stp in (step_sets if step_rows else ()):
                         base = hyb(P, [(0, 0, None, allpos, "kv", False)] * len(step_rows))
-                        for tag, sp in (("all", sp_all), ("cam2", sp_c2)):
+                        for tag in step_regions:
+                            sp = [(0, jb, None, allpos if tag == "all" else rg[tag], "kv", tag == "all")
+                                  for jb, _, rg in step_rows]
                             hp = hyb(P, sp)
                             x = sample_steps(hp[0], hp[1], base[0], base[1], noise, stp)
                             for r, (_, pid, _) in enumerate(step_rows):
@@ -347,7 +363,7 @@ def run(args: argparse.Namespace) -> None:
                     log(f"  checks {ck}")
                 A_ = acts.reshape(len(sents), -1).double().cpu().numpy()
                 aA = A_[0]
-                allx = {**{k: H[i] for i, k in enumerate(keys)}, **S, **R}
+                allx = {**({k: H[i] for i, k in enumerate(keys)} if H is not None else {}), **S, **R}
                 for jb, p in enumerate(prs, start=1):
                     ax = A_[jb] - aA
                     aa = float(ax @ ax)
@@ -397,6 +413,8 @@ def main() -> None:
                     help="item 2 mode (>= 0): only cam2 / img kv over contiguous layer windows starting at >= this "
                          "layer, leave-one-out of every layer, and leave-one-out inside --loo-window")
     ap.add_argument("--loo-window", default="9-14")
+    ap.add_argument("--steps-mode", action="store_true", help="T093 item 2: denoising-step conditions only")
+    ap.add_argument("--pair-ids", default="", help="only these pair ids")
     ap.add_argument("--out-name", default="screen", help="output folder under the root (smoke: screen_smoke)")
     ap.add_argument("--limit-a", type=int, default=0)
     ap.add_argument("--limit-frames", type=int, default=0)
