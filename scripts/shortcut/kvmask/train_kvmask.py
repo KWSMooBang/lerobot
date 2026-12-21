@@ -7,7 +7,8 @@ Conditions (--cond): with probability --p per sample (otherwise unmasked)
   mrand    (agentview or wrist, uniform) × a random contiguous 8-layer window (start 0–10): same amount as m0
   m0agent  agentview (cam1) × layers 8–15
 Scope (--scope): expert = action expert + action/time projections trained, VLM frozen (its stream runs without
-autograd); full = everything (gradient checkpointing).
+autograd); full = everything (gradient checkpointing; with --ema-cpu --ema-every 10 --opt-chunk 300 at
+batch 16 × accum 4 it peaks at ~71 GB allocated, ~12 s/step on one H100-class GPU).
 
 The mask: one training forward (prefix + suffix jointly, as lerobot PI05 / openpi), additive −inf
 (OPENPI_ATTENTION_MASK_VALUE) on rows of the action tokens × the chosen prefix columns, in the chosen layers only,
@@ -251,6 +252,11 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--save-every", type=int, default=1000)
     ap.add_argument("--gpu", type=int, default=1)
+    ap.add_argument("--ema-cpu", action="store_true", help="keep the fp32 EMA in host memory (full scope)")
+    ap.add_argument("--ema-every", type=int, default=1, help="update the EMA every N steps with decay ema**N")
+    ap.add_argument("--opt-chunk", type=float, default=0,
+                    help="optimizer step over chunks of this many M params, each chunk's fp32 grads made and freed "
+                         "in turn (0 = all at once); full scope")
     ap.add_argument("--out", required=True)
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
@@ -293,7 +299,16 @@ def main() -> None:
                 params.append(p)
     pnames = [names[id(p)] for p in params]
     master = [p.detach().float().clone().requires_grad_(True) for p in params]
-    ema = [m.detach().clone() for m in master]
+    ema = [m.detach().to("cpu").pin_memory() if a.ema_cpu else m.detach().clone() for m in master]
+    chunks, cur, size = [], [], 0
+    for i, m in enumerate(master):
+        cur.append(i)
+        size += m.numel()
+        if a.opt_chunk and size >= a.opt_chunk * 1e6:
+            chunks.append(cur)
+            cur, size = [], 0
+    if cur:
+        chunks.append(cur)
     opt = torch.optim.AdamW(master, lr=a.lr, betas=(0.9, 0.95), eps=1e-8, weight_decay=1e-10)
     n_train = sum(p.numel() for p in params)
     info = dict(vars(a), cond_doc=COND_DOC[a.cond], n_trainable=n_train, n_frames=len(data),
@@ -343,20 +358,28 @@ def main() -> None:
             msk = torch.tensor([pl is not None for pl in plan], device=ls.device)
             tot["lm"] += ls[msk].tolist()
             tot["lu"] += ls[~msk].tolist()
-        for p, m in zip(params, master, strict=True):
-            m.grad = p.grad.float() if p.grad is not None else torch.zeros_like(m)
-            p.grad = None
-        gn = torch.nn.utils.clip_grad_norm_(master, 1.0)
-        opt.step()
-        opt.zero_grad(set_to_none=True)
+        # global grad-norm clip (1.0) from the bf16 grads, then the step chunk by chunk (fp32 grads made and freed)
         with torch.no_grad():
-            for p, m, e in zip(params, master, ema, strict=True):
-                p.copy_(m)
-                e.mul_(a.ema).add_(m, alpha=1 - a.ema)
+            gn = torch.sqrt(sum(p.grad.float().pow(2).sum() for p in params if p.grad is not None))
+            coef = float(torch.clamp(1.0 / (gn + 1e-6), max=1.0))
+            for ch in chunks:
+                for i in ch:
+                    g = params[i].grad
+                    master[i].grad = g.float().mul_(coef) if g is not None else torch.zeros_like(master[i])
+                    params[i].grad = None
+                opt.step()
+                for i in ch:
+                    master[i].grad = None
+                    params[i].copy_(master[i])
+            if step % a.ema_every == 0:
+                d = a.ema ** a.ema_every
+                for m, e in zip(master, ema, strict=True):
+                    e.mul_(d).add_(m.to(e.device), alpha=1 - d)
         rec = {"step": step, "loss": round(tot["loss"], 5), "grad_norm": round(float(gn), 4), "lr": lr,
                "loss_masked": round(float(np.mean(tot["lm"])), 5) if tot["lm"] else None,
                "loss_unmasked": round(float(np.mean(tot["lu"])), 5) if tot["lu"] else None,
-               "s_per_step": round((time.time() - t0) / step, 3)}
+               "s_per_step": round((time.time() - t0) / step, 3),
+               "max_mem_gb": round(torch.cuda.max_memory_allocated() / 2**30, 1)}
         log.write(json.dumps(rec) + "\n")
         if step % 20 == 0 or step == 1:
             log.flush()
