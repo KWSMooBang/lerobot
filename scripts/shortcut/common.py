@@ -523,7 +523,7 @@ def needs_libero_adapter(ckpt: str) -> bool:
 
 def model_tag(ckpt: str) -> str:
     known = {"lerobot/pi05_libero_finetuned": "pi05lib", "lerobot/pi05_base": "pi05base",
-             "openpi:pi05_libero": "pi05off"}  # T090: openpi's official LIBERO checkpoint
+             "openpi:pi05_libero": "pi05off", "openpi:pi05_base": "pi05baseoff"}  # T090 / T094: openpi's official LIBERO checkpoint
     return known.get(ckpt, re.sub(r"[^A-Za-z0-9]+", "-", ckpt.split("/")[-1]))
 
 

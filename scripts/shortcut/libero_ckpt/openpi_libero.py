@@ -34,7 +34,8 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "vlabench"))
 
 ROOT = Path("/data0/woosung/pi05_libero_openpi")
-CKPTS = {"openpi:pi05_libero": ROOT / "torch"}
+CKPTS = {"openpi:pi05_libero": ROOT / "torch",
+         "openpi:pi05_base": Path("/data0/woosung/pi05_base_openpi")}  # T094: pi05_base weights, same LIBERO inputs / outputs
 NORM_REL = "assets/physical-intelligence/libero/norm_stats.json"
 CHUNK = 10
 REPLAN = 5
