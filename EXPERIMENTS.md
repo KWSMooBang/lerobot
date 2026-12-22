@@ -540,6 +540,7 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - 코드 other_models/{lerobot_eval_libero.py (lerobot-eval + 이 저장소 LIBERO 설정), molmoact2_screen.py, loaders.py · patch_lib.py (run_eval 용 `molmoact2:libero` · closed-loop 패치)}, common.load_policy · phase26_pairs.ckpt_args 에 연결. venv /data0/woosung/vla_models/venv_overlay (sc-layout overlay).
 - 재현: 공식 allenai/MolmoAct2-LIBERO (fp32, norm_tag libero, num_steps_wait 50) Goal 98% · Object 100% (과제마다 5).
 - screen (T095 30쌍, 398 frame, 194 조건; 손으로 돌린 flow = sampler ≤ 1e-5): 이미지 KV 0.00 (이미지가 텍스트 앞, causal), 지시문 단어 KV 0.03–0.04, 지시문 뒤 토큰 KV 0.94–0.95 (v 만 0.90, k 만 0.01–0.04; 질문 · assistant 머리말만 0.40–0.46), 층 18–26 0.82–0.85 · ≤ 27 0.94 · ≥ 28 0, 한 층 최대 0.12–0.15; step 5–9 만 0.95–0.96 · 0–4 만 0.03 · 9 만 0.61–0.66. attention 질량은 층 19–24 에서만 뒤쪽 텍스트 (0.57–0.83) 로 쏠림.
+- closed-loop (30 follow 쌍 × 10 episode, 기준선 B 0.97; closed/patch/r1): all B 0.96 / 0.97, post (지시문 뒤 텍스트) 0.97 / 0.87, post step 5–9 만 0.98 / 0.83, post 18–26층만 0.90 / 0.55, tail 0.50 / 0.23, 지시문 단어 0.00 (A 0.96–0.97). → open-loop 결론이 closed-loop 에서도 그대로.
 **판단**: keep (open-loop) — π0.5 와 같은 "지시문을 다른 토큰으로 옮긴 뒤 그 value 를 읽음" 구조, 다만 받는 자리가 이미지가 아니라 지시문 뒤 텍스트 (이미지가 앞이라 갈 수 없음), 읽는 층은 19–24 로 좁고, 지시문 단어 자리 자체는 거의 안 읽힘. denoising 은 뒤 step 결정 (공식 π0.5 와 같음). next: closed-loop 기준선 (closed/) → 영역 patch.
 
 ## T097 다른 모델로 확장 2: GR00T N1.7 LIBERO — backbone 에선 지시문이 지시문 토큰에만 (causal, 이미지 앞), 위치 없는 4층 vl self-attention 이 일부를 이미지 토큰으로 옮겨 DiT 가 두 길로 읽음 (텍스트 블록 0.52–0.67, 이미지 블록 0.18–0.31) (open-loop, VGI-104 GPU 1, 2026-12-22–)
