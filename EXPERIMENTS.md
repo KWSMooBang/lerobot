@@ -546,6 +546,7 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - 사람 지시 "GROOT는 N1.7로 진행하자" 외 T096 과 같음. 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase36_groot/ (README.md). 코드 other_models/{groot_screen.py, groot_probe.py, loaders.py · patch_lib.py (`groot:libero`)}.
 - 재현: 공식 nvidia/GR00T-N1.7-LIBERO (goal · object 가중치) Goal 98% · Object 98% (과제마다 5). 고친 것: backbone 프로세서는 gated Cosmos-Reason2-2B 대신 같은 구조의 Qwen3-VL-2B-Instruct 파일, processor_config 의 use_relative_action 은 libero_sim 이 ABSOLUTE 라 끔, 카메라 키 wrist_image.
 - screen (30쌍, 398 frame, 81 조건; 손으로 돌린 denoising = sampler 0 차이): 16층 특징 지시문 단어 0.98–1.00 · 이미지 0 · 끝 토큰 0.01; vl 텍스트 블록 0.52–0.67 · 이미지 블록 0.18–0.31, 블록 24–31 0.31–0.38 · 한 블록 ≤ 0.12; step 3 (4 중 마지막) 만 0.80–0.87, 0–1 만 0.03–0.04.
+- closed-loop (30 follow 쌍 × 10 episode, 기준선 B 0.96; closed/patch/r1): vl 전부 · 16층 지시문 단어 · step 3 만 모두 B 0.90–0.97 (A 0), step 0–1 만 B 0 · A 0.97, vl 텍스트 영역 B 0.55–0.60, vl 이미지 영역 B 0.00–0.04 (A 0.63–0.91). → open-loop 결론이 closed-loop 에서도 그대로.
 **판단**: keep (open-loop) — 지시문 정보의 이동은 LLM 이 아니라 그 뒤 vl self-attention 에서 일어나고, DiT 는 지시문 단어를 직접 읽는 길이 주, 이미지 토큰으로 옮겨진 정보가 보조. denoising 은 마지막 step 결정. next: closed-loop 기준선 · 영역 patch.
 
 ## T098 다른 모델로 확장 3: OpenVLA-OFT — attention 이 양방향인데, Goal 은 action 토큰이 지시문 단어를 직접 (0.78), Object 는 이미지 토큰으로 옮겨진 정보를 key 로 읽음 (이미지 0.64) (open-loop, VGI-104 GPU 1 · 6 · 7, 2026-12-22)
