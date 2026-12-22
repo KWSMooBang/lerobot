@@ -512,7 +512,7 @@ LIBERO_IMAGE_KEYS = ("observation.images.image", "observation.images.image2")
 def needs_libero_adapter(ckpt: str) -> bool:
     """True when the checkpoint was not trained on LIBERO keys (e.g. lerobot/pi05_base:
     base_0_rgb/left_wrist_0_rgb/right_wrist_0_rgb, 32-d state, no normalization stats)."""
-    if ckpt.startswith("openpi:"):  # T090: openpi checkpoints bring their own LIBERO inputs (libero_ckpt/openpi_libero)
+    if ckpt.startswith(("openpi:", "molmoact2:", "groot:")):  # T090 / T096 / T097: bring their own LIBERO inputs
         return False
     import lerobot.policies  # noqa: F401  (registers policy config types)
     from lerobot.configs.policies import PreTrainedConfig
@@ -523,7 +523,8 @@ def needs_libero_adapter(ckpt: str) -> bool:
 
 def model_tag(ckpt: str) -> str:
     known = {"lerobot/pi05_libero_finetuned": "pi05lib", "lerobot/pi05_base": "pi05base",
-             "openpi:pi05_libero": "pi05off", "openpi:pi05_base": "pi05baseoff"}  # T090 / T094: openpi's official LIBERO checkpoint
+             "openpi:pi05_libero": "pi05off", "openpi:pi05_base": "pi05baseoff",
+             "molmoact2:libero": "molmoact2", "groot:libero": "groot17"}  # T096 / T097  # T090 / T094: openpi's official LIBERO checkpoint
     return known.get(ckpt, re.sub(r"[^A-Za-z0-9]+", "-", ckpt.split("/")[-1]))
 
 
@@ -545,6 +546,11 @@ def load_policy(
     (HuggingFaceVLA/libero normalization stats, tokenizer settings) come from the adapter, so a
     non-LIBERO checkpoint sees exactly the inputs the LIBERO finetune sees.
     """
+    if ckpt.startswith(("molmoact2:", "groot:")):  # T096 / T097: other models' official LIBERO checkpoints
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "other_models"))
+        import loaders
+
+        return loaders.load(ckpt, suite, n_action_steps, device)
     if ckpt.startswith("openpi:"):  # T090: openpi's official checkpoint with openpi inputs / outputs
         sys.path.insert(0, str(Path(__file__).resolve().parent / "libero_ckpt"))
         import openpi_libero

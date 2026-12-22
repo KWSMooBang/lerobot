@@ -107,7 +107,8 @@ def ckpt_args(ckpt: str | None) -> list[str]:
     its own setting, a 10-step chunk replanned every 5 steps)."""
     if not ckpt:
         return []
-    return ["--checkpoint", ckpt, "--n-action-steps", "5" if ckpt.startswith("openpi:") else "10"]
+    steps = {"openpi": "5", "groot": "16"}.get(ckpt.split(":")[0], "10")  # T096 / T097: molmoact2 10, groot 16
+    return ["--checkpoint", ckpt, "--n-action-steps", steps]
 
 def obj_instr(o: str) -> str:
     return f"pick up the {o.replace('_', ' ')} and place it in the basket"
