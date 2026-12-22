@@ -189,3 +189,4 @@ shortcut robustness 를 바로 평가하는 환경. 학습·대규모 평가 = 4
 - 2026-12-20 MT0 결과: 동작 담당은 이미지 × 8–15층 (closed-loop 에선 사실상 손목) 만 읽고 agentview · text 경로는 knockout 해도 무영향 → masking 표적 확정. 카메라 OOD 실패는 twin value 로 회복되지만 지시문 차이와 같은 지배적 ~32차원 이미지 value 부분공간 전체가 흔들린 것 (목표 특이적 아님, rec 검사로 해석 수정). 증폭 (0-a) 은 A 고집을 깨도 B 로 넘기진 못함 → 1단계에 VLM 쓰기 쪽 축도 함께.
 - 2026-12-20 사람 지시: OOD 평가는 LIBERO-Plus 로, lerobot 환경 안에서 (/data3/woosung/envs/libero_plus). 1단계 학습 바로 진행.
 - 2026-12-21 MT1 결과 (expert scope): M0 · none · mrand 모두 LIBERO-Plus 1,671 변형에서 기준선과 같음 (0.897–0.899). mt1_ablate: mean 치환도 −inf 와 같은 손상, 손목 × 8–15 정보는 frame 상태 (목표 아님), 카메라 OOD 는 잡음으로 재현 안 되는 구조적 이동. 사람 지시로 VLM 포함 ④ · ⑤ 를 GPU 1 · 7 에서 진행, 'VLM 에 OOD 수행 정보가 이미 있나' 선행조건 실험은 별도 세션으로.
+- 2026-12-22 MT1 full scope 결과: VLM 포함 학습도 M0 이득 없음 (full M0 0.875 < full none 0.886 < 기준선 0.897); VLM lr 5e-5 이어 학습이 모델을 손상 (open-loop loss +27–32%). 'information flow 가 사전학습 / LIBERO 미세조정 중 어디서 생기나' 는 사람 지시로 VLA-MI 세션에 넘김.
