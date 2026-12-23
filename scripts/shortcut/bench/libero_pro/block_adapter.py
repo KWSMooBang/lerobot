@@ -75,6 +75,7 @@ def block_entry(root: Path, block: dict[str, Any], task: dict[str, Any], check: 
         "dual": False,  # the block's own goal, early stop at it (PSG: stop = predicate)
         "goal_changed": False,
         "block": block["block"],
+        "dimension": {"PP": "position", "PT": "task", "OS": "position"}.get(block["block"].split("-")[0], "none"),
         "reach_rule": reach.get("rule"),
         "reach_target": reach.get("target"),
     }

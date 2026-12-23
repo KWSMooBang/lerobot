@@ -232,7 +232,7 @@ def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
                 task_id=unit["task_id"],
                 variant_id=unit["level"],
                 init_idx=init_idx,
-                pert=perturbation(catalog.DIMENSION[unit["axis"]], unit["level"], f"pro:{unit['axis']}"),
+                pert=perturbation(entry.get("dimension") or catalog.DIMENSION[unit["axis"]], unit["level"], f"pro:{unit['axis']}"),
                 instruction_original=entry["instruction_original"],
                 instruction_given=entry["instruction_given"],
                 success=res["success_pro"],
