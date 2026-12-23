@@ -1,0 +1,176 @@
+"""KV-masking guidance (inference only): steer the flow-matching velocity away from / toward what chosen prefix KV
+cells contribute, as in classifier-free / pathway guidance (PSG, arXiv 2611.32206; CAG).
+
+At each denoising step the action expert runs once as usual (v) and once per guidance term with chosen prefix columns
+removed from its attention at chosen layers (v_i, same x_t, same cache: only the expert pass is repeated):
+    ṽ = v + Σ_i w_i (v − v_i)          on the first `dims` action dims (6 = LIBERO motion; gripper unchanged)
+w_i > 0 amplifies what the masked cells contribute, w_i < 0 moves away from it (w = −1 gives v_i itself).
+A term masks either fixed cells ({"region", "layers"} list, regions as ko_hooks: cam1 · cam2 · img · instr · text ·
+textrest) or, with "thresh": θ, the (region × layer) cells whose influence share at this step and sample is ≥ θ:
+influence E = action-token attention mass on the region (mean over heads and action rows) × mean ‖v‖ of its keys'
+values (the E_attn estimator of stage 0-c, top-cell agreement with the true knockout effect 0.86), share = E / Σ E over
+`thresh_regions` × all 18 layers. The mass is computed from the unmasked pass's own q / k (eager, extra matmul).
+
+SC_GUIDE='<json>' (attached by common.load_policy):
+  {"terms": [{"mask": [{"region": "cam2", "layers": [14]}], "w": 1.0},
+             {"thresh": 0.1, "w": -0.5, "thresh_regions": ["cam1", "cam2", "instr", "textrest"]}],
+   "steps": [5, 6, 7, 8, 9],     # optional: denoising steps (0 = first, pure noise) where guidance applies
+   "dims": 6}                     # optional, default 6
+SC_GUIDE_LOG=<path>: call counts and, for thresh terms, how often each (region, layer) cell was masked.
+"""
+
+from __future__ import annotations
+
+import atexit
+import json
+import os
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import torch
+
+from ko_hooks import REGIONS, region_masks
+
+N_LAYERS = 18
+
+
+def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
+    from common import load_tokenizer
+    from lerobot.policies.common.vla_utils import OPENPI_ATTENTION_MASK_VALUE
+
+    model = policy.model
+    expert = model.paligemma_with_expert.gemma_expert.model.layers
+    tk = load_tokenizer()
+    terms = [dict(t) for t in spec["terms"]]
+    for t in terms:
+        assert ("mask" in t) != ("thresh" in t), f"a term has either mask or thresh: {t}"
+        for c in t.get("mask", []):
+            assert c["region"] in REGIONS and all(0 <= L < N_LAYERS for L in c["layers"]), c
+        t.setdefault("thresh_regions", ["cam1", "cam2", "instr", "textrest"])
+    steps = set(spec["steps"]) if "steps" in spec else None
+    dims = int(spec.get("dims", 6))
+    need_mass = any("thresh" in t for t in terms)
+    st: dict[str, Any] = {"k": 0, "mode": None}
+    stats: dict[str, float] = defaultdict(float)
+    orig_embed, orig_denoise = model.embed_prefix, model.denoise_step
+
+    def embed_wrapped(images: Any, img_masks: Any, tokens: Any, masks: Any, *a: Any, **kw: Any) -> Any:
+        out = orig_embed(images, img_masks, tokens, masks, *a, **kw)
+        pad = out[1]
+        st["reg"] = {r: m & pad.bool() for r, m in region_masks(tk, tokens, masks, pad).items()}
+        st["P"] = pad.shape[1]
+        st["k"] = 0
+        stats["prefix_calls"] += 1
+        return out
+
+    def mass_of(attn: Any, hs: Any, kwargs: dict, L: int) -> Any:
+        """(B, P) attention mass of the action rows on each prefix column (mean over heads and rows)."""
+        from transformers.models.gemma.modeling_gemma import apply_rotary_pos_emb
+
+        q = attn.q_proj(hs).view(*hs.shape[:-1], -1, attn.head_dim).transpose(1, 2)
+        k = attn.k_proj(hs).view(*hs.shape[:-1], -1, attn.head_dim).transpose(1, 2)
+        cos, sin = kwargs["position_embeddings"]
+        q, k = apply_rotary_pos_emb(q, k, cos, sin)
+        kp = st["cache"].layers[L].keys
+        keys = torch.cat([kp, k], 2).float()
+        keys = keys.repeat_interleave(q.shape[1] // keys.shape[1], 1)
+        logits = (q.float() @ keys.transpose(-1, -2)) * attn.scaling + kwargs["attention_mask"].float()
+        return logits.softmax(-1)[..., : st["P"]].mean((1, 2))
+
+    def pre_hook(L: int) -> Any:
+        def hook(m: Any, args: tuple, kwargs: dict) -> Any:
+            if st["mode"] == "record":
+                hs = args[0] if args else kwargs["hidden_states"]
+                st["mass"][L] = mass_of(m, hs, kwargs, L)
+                return None
+            cols = st.get("cols", {}).get(L) if st["mode"] == "mask" else None
+            if cols is None:
+                return None
+            am = kwargs["attention_mask"].clone()
+            P = st["P"]
+            am[..., :P] = torch.where(cols[:, None, None, :], torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE,
+                                                                               dtype=am.dtype, device=am.device),
+                                      am[..., :P])
+            kwargs["attention_mask"] = am
+            return args, kwargs
+
+        return hook
+
+    def fixed_cols(t: dict) -> dict[int, Any]:
+        out: dict[int, Any] = {}
+        for c in t["mask"]:
+            for L in c["layers"]:
+                out[L] = out[L] | st["reg"][c["region"]] if L in out else st["reg"][c["region"]].clone()
+        return out
+
+    def thresh_cols(t: dict, past_key_values: Any) -> dict[int, Any]:
+        regs = t["thresh_regions"]
+        E = []  # (B, L, R)
+        for L in range(N_LAYERS):
+            vnorm = past_key_values.layers[L].values.float().norm(dim=-1).mean(1)  # (B, P)
+            row = []
+            for r in regs:
+                col = st["reg"][r].float()
+                n = col.sum(-1).clamp(min=1)
+                row.append((st["mass"][L] * col).sum(-1) * (vnorm * col).sum(-1) / n)
+            E.append(torch.stack(row, -1))
+        E = torch.stack(E, 1)
+        share = E / E.sum((1, 2), keepdim=True).clamp(min=1e-12)
+        sel = share >= t["thresh"]  # (B, L, R)
+        out: dict[int, Any] = {}
+        for L in range(N_LAYERS):
+            c = torch.zeros_like(st["reg"][regs[0]])
+            for ri, r in enumerate(regs):
+                c = c | (sel[:, L, ri][:, None] & st["reg"][r])
+                stats[f"sel_{r}_L{L}"] += float(sel[:, L, ri].float().sum())
+            if bool(c.any()):
+                out[L] = c
+        stats["thresh_samples"] += sel.shape[0]
+        stats["thresh_cells"] += float(sel.float().sum())
+        return out
+
+    def denoise_wrapped(prefix_pad_masks: Any, past_key_values: Any, x_t: Any, timestep: Any) -> Any:
+        on = steps is None or st["k"] in steps
+        st["k"] += 1
+        if not on:
+            st["mode"] = None
+            return orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
+        st["cache"] = past_key_values
+        st["mode"] = "record" if need_mass else None
+        st["mass"] = {}
+        v = orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
+        out = v.clone()
+        for t in terms:
+            st["cols"] = fixed_cols(t) if "mask" in t else thresh_cols(t, past_key_values)
+            st["mode"] = "mask"
+            vi = orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
+            out[..., :dims] = out[..., :dims] + t["w"] * (v[..., :dims] - vi[..., :dims])
+            stats["guided_terms"] += 1
+            stats["dv_norm"] += float((v[..., :dims] - vi[..., :dims]).norm(dim=-1).mean())
+        st["mode"] = None
+        st.pop("cols", None)
+        st.pop("cache", None)
+        stats["guided_steps"] += 1
+        return out
+
+    handles = [expert[L].self_attn.register_forward_pre_hook(pre_hook(L), with_kwargs=True) for L in range(N_LAYERS)]
+    model.embed_prefix = embed_wrapped
+    model.denoise_step = denoise_wrapped
+
+    def detach() -> None:
+        for h in handles:
+            h.remove()
+        del model.embed_prefix, model.denoise_step
+
+    policy._guide_detach = detach
+    return {"stats": stats, "spec": spec}
+
+
+def guide_from_env(policy: Any, raw: str) -> dict[str, Any]:
+    spec = json.loads(Path(raw).read_text() if os.path.isfile(raw) else raw)
+    info = attach_guide(policy, spec)
+    if log := os.environ.get("SC_GUIDE_LOG"):
+        atexit.register(lambda: Path(log).write_text(json.dumps({"spec": spec, "stats": dict(info["stats"])},
+                                                                indent=1)))
+    return {"guide": spec}

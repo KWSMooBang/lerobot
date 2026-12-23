@@ -1,0 +1,24 @@
+description: LIBERO-PRO object relocation (position) for KV-masking guidance (swap x 4 suites + libero_object x/y 0.2-0.3)
+defaults:
+  seed: 7
+jobs:
+  - benchmark: libero_pro
+    suite: libero_spatial
+    perturbation: position
+    levels: [swap]
+    episodes: 5
+  - benchmark: libero_pro
+    suite: libero_object
+    perturbation: position
+    levels: [swap, x0.2, x0.3, y0.2, y0.3]
+    episodes: 5
+  - benchmark: libero_pro
+    suite: libero_goal
+    perturbation: position
+    levels: [swap]
+    episodes: 5
+  - benchmark: libero_pro
+    suite: libero_10
+    perturbation: position
+    levels: [swap]
+    episodes: 5

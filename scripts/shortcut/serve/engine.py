@@ -93,6 +93,8 @@ def check_action_space(cfg: Any) -> None:
 def auto_libero_adapter(ckpt: str) -> str | None:
     """LIBERO finetune whose config + processors a non-LIBERO checkpoint of the same type needs
     (pi05_base → pi05lib); None when the checkpoint already has the LIBERO input keys."""
+    if ckpt.startswith("openpi:"):  # openpi's official LIBERO checkpoint brings its own inputs / outputs
+        return None
     from common import POLICY_CKPT, needs_libero_adapter
 
     from lerobot.configs.policies import PreTrainedConfig
@@ -132,6 +134,11 @@ def load_any(ckpt: str, adapter: str | None, suite: str, n_action_steps: int, de
     from lerobot.policies import make_policy, make_pre_post_processors
 
     register_plugins()
+    if ckpt.startswith("openpi:"):  # openpi's official checkpoint (common.load_policy → libero_ckpt/openpi_libero)
+        policy, pre, post, _env_pre, env_post, _tok, meta = load_policy(
+            "pi05", ckpt, suite, n_action_steps, device
+        )
+        return Loaded(policy, pre, post, env_post, meta, "pi05")
     ptype = PreTrainedConfig.from_pretrained(adapter or ckpt).type
     if ptype in PI_TOKENIZER_TYPES or adapter:
         policy, pre, post, _env_pre, env_post, _tok, meta = load_policy(
