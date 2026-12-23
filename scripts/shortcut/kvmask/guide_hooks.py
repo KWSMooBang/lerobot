@@ -14,7 +14,8 @@ values (the E_attn estimator of stage 0-c, top-cell agreement with the true knoc
 SC_GUIDE='<json>' (attached by common.load_policy):
   {"terms": [{"mask": [{"region": "cam2", "layers": [14]}], "w": 1.0},
              {"thresh": 0.1, "w": -0.5, "thresh_regions": ["cam1", "cam2", "instr", "textrest"]}],
-   "steps": [5, 6, 7, 8, 9],     # optional: denoising steps (0 = first, pure noise) where guidance applies
+   "steps": [5, 6, 7, 8, 9],     # optional: denoising steps (0 = first, pure noise) where guidance applies;
+                                  # a term's own "steps" overrides it for that term
    "dims": 6}                     # optional, default 6
 SC_GUIDE_LOG=<path>: call counts and, for thresh terms, how often each (region, layer) cell was masked.
 """
@@ -50,7 +51,6 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         t.setdefault("thresh_regions", ["cam1", "cam2", "instr", "textrest"])
     steps = set(spec["steps"]) if "steps" in spec else None
     dims = int(spec.get("dims", 6))
-    need_mass = any("thresh" in t for t in terms)
     st: dict[str, Any] = {"k": 0, "mode": None}
     stats: dict[str, float] = defaultdict(float)
     orig_embed, orig_denoise = model.embed_prefix, model.denoise_step
@@ -130,18 +130,23 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         stats["thresh_cells"] += float(sel.float().sum())
         return out
 
+    def term_on(t: dict, k: int) -> bool:
+        s = t.get("steps", steps)
+        return s is None or k in s
+
     def denoise_wrapped(prefix_pad_masks: Any, past_key_values: Any, x_t: Any, timestep: Any) -> Any:
-        on = steps is None or st["k"] in steps
+        k = st["k"]
+        active = [t for t in terms if term_on(t, k)]
         st["k"] += 1
-        if not on:
+        if not active:
             st["mode"] = None
             return orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
         st["cache"] = past_key_values
-        st["mode"] = "record" if need_mass else None
+        st["mode"] = "record" if any("thresh" in t for t in active) else None
         st["mass"] = {}
         v = orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
         out = v.clone()
-        for t in terms:
+        for t in active:
             st["cols"] = fixed_cols(t) if "mask" in t else thresh_cols(t, past_key_values)
             st["mode"] = "mask"
             vi = orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
