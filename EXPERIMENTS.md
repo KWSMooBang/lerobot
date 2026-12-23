@@ -552,6 +552,17 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - closed-loop (30 follow 쌍 × 10 episode, 기준선 B 0.96; closed/patch/r1): vl 전부 · 16층 지시문 단어 · step 3 만 모두 B 0.90–0.97 (A 0), step 0–1 만 B 0 · A 0.97, vl 텍스트 영역 B 0.55–0.60, vl 이미지 영역 B 0.00–0.04 (A 0.63–0.91). → open-loop 결론이 closed-loop 에서도 그대로.
 **판단**: keep (open-loop) — 지시문 정보의 이동은 LLM 이 아니라 그 뒤 vl self-attention 에서 일어나고, DiT 는 지시문 단어를 직접 읽는 길이 주, 이미지 토큰으로 옮겨진 정보가 보조. denoising 은 마지막 step 결정. next: closed-loop 기준선 · 영역 patch.
 
+## T100 circuit tracing 38단계: agentview 정보의 길 · LIBERO-Object shortcut 의 신호 (open-loop, 공식 pi05_libero, VGI-104 GPU 1, 2026-12-23)
+
+- 방법: phase30 os<a> 기록 action 을 replay (wire 와 픽셀 차이 0) 하고, 잡기 전 호출마다 같은 로봇 관절을 다른 layout env 에 넣어 렌더 → "같은 자세, 다른 layout" 이미지. residual (층 s 부터 끝까지) · KV 영역 patch, proj 는 source action 쪽 비율. 200 frame. 검사: 전부 1.000 · 없음 0.000.
+- agentview 만 다른 layout (A 지시문): agentview 토큰 residual 1.00 (0층) → 0.69 (4층) → 0.35 (5층) → 0 (15층). 손목 토큰 residual 이 5–14층에서 커짐 (13층 0.54), 텍스트 5–6층 0.33. KV: 손목 0.62 (L8-15 0.57) · agentview 0.13 · text 0.13.
+  → agentview 정보는 VLM 안에서 손목 토큰으로 옮겨져 손목 KV 8–15층으로 읽힘. T091 의 "손목 KV 만" 은 손목 토큰이 두 카메라 정보를 모은 자리라는 뜻.
+- shortcut 11쌍 (A 장면 + B 지시문, source = B layout · 같은 자세 · B 지시문): 손목 이미지만 B layout 0.72 · agentview 이미지만 0.30 · 지시문 토큰 residual 최대 0.11 · KV 이미지 0.92. follow 10쌍도 같은 분해 (0.82 · 0.22 · 0.09).
+  → A 로 끄는 것은 지시문 표현이 아니라 이미지 (주로 손목 시점) 신호. 단 shortcut 과 follow 의 분해가 같아 왜 일부 쌍만 shortcut 인지는 이 지표로 갈리지 않음 (지표에 물체 위치 정보가 섞임).
+- 결과: /outputs/VLA-MI/circuit_tracing/phase39_agentview (README, screen_summary.log). 스크립트 circuit/phase39_render.py · phase39_screen.py.
+
+**판단**: keep — agentview → 손목 토큰 전달 경로 확인. 다음: shortcut 쌍 closed-loop 이미지 patch, 같은 A 장면에서 shortcut / follow 지시문의 이미지 토큰 전달 크기 비교.
+
 ## T098 다른 모델로 확장 3: OpenVLA-OFT — attention 이 양방향인데, Goal 은 action 토큰이 지시문 단어를 직접 (0.78), Object 는 이미지 토큰으로 옮겨진 정보를 key 로 읽음 (이미지 0.64) (open-loop, VGI-104 GPU 1 · 6 · 7, 2026-12-22)
 - 사람 지시 "다른 모델에 대해서도 확장 … OpenVLA-OFT", "6, 7번 GPU 같이 사용 … 1번 GPU도". 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase38_oft/ (README.md). 코드 other_models/oft_screen.py (venv_oft, frames.json 은 sc-layout phase26_screen.frames_for).
 - 재현: moojink/openvla-7b-oft-finetuned-libero-spatial-object-goal-10, 공식 run_libero_eval.py (과제마다 3, seed 7) Goal 96.7% · Object 96.7%.
