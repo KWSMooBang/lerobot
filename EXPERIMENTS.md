@@ -552,6 +552,15 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - closed-loop (30 follow 쌍 × 10 episode, 기준선 B 0.96; closed/patch/r1): vl 전부 · 16층 지시문 단어 · step 3 만 모두 B 0.90–0.97 (A 0), step 0–1 만 B 0 · A 0.97, vl 텍스트 영역 B 0.55–0.60, vl 이미지 영역 B 0.00–0.04 (A 0.63–0.91). → open-loop 결론이 closed-loop 에서도 그대로.
 **판단**: keep (open-loop) — 지시문 정보의 이동은 LLM 이 아니라 그 뒤 vl self-attention 에서 일어나고, DiT 는 지시문 단어를 직접 읽는 길이 주, 이미지 토큰으로 옮겨진 정보가 보조. denoising 은 마지막 step 결정. next: closed-loop 기준선 · 영역 patch.
 
+## T101 circuit tracing 39단계: LIBERO-Object shortcut 은 손목 view 의 layout 에서 옴 (주입 실험, open-loop, 공식 pi05_libero, VGI-104 GPU 1, 2026-12-23)
+
+- 사람 설계: 깨끗한 B 과제 D (layout b + 지시문 b) 에, 같은 자세로 렌더한 layout a 의 카메라를 영역 residual 로 주입. source A (layout a + 지시문 a) · B (agentview 만 layout a, 지시문 b) · C (손목만 layout a, 지시문 b), 기준 T = layout a 두 카메라 + 지시문 b. 층 창 s–e (그 뒤 D 로 되돌림), 다른 카메라 K/V 고정 (pin) 변형. shortcut 11쌍 · follow 10쌍 × 20 frame. 검사: 0층부터 끝까지 주입 = 입력 통째 (차이 ≤ 0.002).
+- shortcut 재현 몫 (projT): 손목만 0.59 · agentview 만 0.20 (follow 0.63 · 0.34). A 의 물체 쪽 (projA): 손목만 0.38 · agentview 만 0.13 · T 0.68 (follow 0.11 · 0.06 · 0.25).
+- agentview 몫은 손목 K/V 를 D 로 고정하면 0.20 → 0.08: 손목 토큰을 거침. agentview layout 은 0–7층에서만 들어감 (5–17 주입 ≤ 0.05), 손목 layout 은 8–15층에서 읽힘 (0.33).
+- 결과: /outputs/VLA-MI/circuit_tracing/phase39_agentview/README.md (T101 절), inject_summary.log. 스크립트 circuit/phase39_inject.py.
+
+**판단**: keep — shortcut 의 시각 원인은 주로 손목 view 의 layout, agentview 몫도 손목 토큰 경유. 다음: closed-loop (D 를 돌리며 같은 자세 layout a 렌더를 별도 프로세스에서 주입, 잡기 전 호출만, cream cheese / alphabet soup / 둘 다 아님).
+
 ## T100 circuit tracing 38단계: agentview 정보의 길 · LIBERO-Object shortcut 의 신호 (open-loop, 공식 pi05_libero, VGI-104 GPU 1, 2026-12-23)
 
 - 방법: phase30 os<a> 기록 action 을 replay (wire 와 픽셀 차이 0) 하고, 잡기 전 호출마다 같은 로봇 관절을 다른 layout env 에 넣어 렌더 → "같은 자세, 다른 layout" 이미지. residual (층 s 부터 끝까지) · KV 영역 patch, proj 는 source action 쪽 비율. 200 frame. 검사: 전부 1.000 · 없음 0.000.
