@@ -17,6 +17,15 @@ SC_GUIDE='<json>' (attached by common.load_policy):
    "steps": [5, 6, 7, 8, 9],     # optional: denoising steps (0 = first, pure noise) where guidance applies;
                                   # a term's own "steps" overrides it for that term
    "dims": 6}                     # optional, default 6
+A term may also carry "prefix": [{"rows": region, "cols": region}, ...]: its masked pass then reads a second prefix KV
+cache, recomputed with those (row token → column token) reads blocked inside the VLM (PaliGemma prefix pass):
+  instruction-free velocity term:     {"prefix": [{"rows": "all", "cols": "text"}], "mask": [{"region": "text", "layers": all}]}
+  PSG grounding cut (v_g):            {"prefix": [{"rows": "cam1", "cols": "name"}]}       (w = a = 5)
+  PSG direct cut (v_d):               {"mask": [{"region": "text", "layers": all}]}       (w = −b = −1)
+Extra regions here: "all" (every prefix token), "name" (tokens of every noun phrase of the instruction, PSG's rule).
+PSG's direct cut reads "every prompt token from <bos> to the closing newline" = region "text".
+"cag": {"omega": ω} (top level, alone or with terms): CAG as released (Fang et al. 2026; PSG's adapter): a second
+full sample with the prompt masked out (token mask all zero), same noise, then a = a_u + ω (a_c − a_u) on all dims.
 SC_GUIDE_LOG=<path>: call counts and, for thresh terms, how often each (region, layer) cell was masked.
 """
 
@@ -25,6 +34,7 @@ from __future__ import annotations
 import atexit
 import json
 import os
+import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -34,6 +44,64 @@ import torch
 from ko_hooks import REGIONS, region_masks
 
 N_LAYERS = 18
+EXTRA_REGIONS = ("all", "name")
+# PSG's name rule (github.com/QZhang2111/psg psg/name_rule.py, REVISION name-rule-2): the name = every noun phrase.
+CLOSED_CLASS = {
+    "and", "in", "on", "into", "onto", "to", "of", "it", "inside", "next", "from", "between", "at", "with", "under",
+    "behind", "near", "the", "a", "an", "place", "put", "pick", "up", "close", "turn", "open", "push", "not", "both",
+}
+POSITIONAL = {"top", "front", "back", "left", "right", "center", "middle", "bottom", "side"}
+COLOURS = {"yellow", "white", "red", "black", "blue", "green", "orange", "brown", "grey", "gray"}
+
+
+def noun_phrases(instruction: str) -> list[str]:
+    """Every noun phrase of the instruction, in order, lower case (PSG name-rule-2, verbatim logic)."""
+    words = re.findall(r"[a-z]+", instruction.lower())
+    found, i = [], 0
+    while i < len(words):
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        opens = words[i] == "the" or (words[i] in ("both", "from") and nxt is not None and nxt not in CLOSED_CLASS)
+        if not opens:
+            i += 1
+            continue
+        j, phrase = i + 1, []
+        while j < len(words):
+            if words[j] not in CLOSED_CLASS:
+                phrase.append(words[j])
+            elif (words[j] == "and" and phrase and all(w in COLOURS for w in phrase)
+                  and j + 1 < len(words) and words[j + 1] not in CLOSED_CLASS):
+                phrase.append("and")
+            else:
+                break
+            j += 1
+        positional = len(phrase) == 1 and phrase[0] in POSITIONAL and j < len(words) and words[j] == "of"
+        if phrase and not positional:
+            found.append(" ".join(phrase))
+        i = j
+    return found
+
+
+def name_mask(tk: Any, tokens: Any, masks: Any, plen: int) -> Any:
+    """(B, P) bool: prefix positions of the instruction's noun-phrase tokens (PSG's N), phrases matched left to right."""
+    b, lt = tokens.shape
+    out = torch.zeros((b, plen), dtype=torch.bool)
+    off = plen - lt
+    for i in range(b):
+        ids = tokens[i][masks[i].bool()].tolist()
+        text = tk.decode(ids[1:])
+        low = text.lower()
+        offs = tk(text, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
+        cursor = 0
+        for ph in noun_phrases(text):
+            lo = low.find(ph, cursor)
+            if lo < 0:
+                continue
+            hi = lo + len(ph)
+            for j, (a, e) in enumerate(offs):
+                if e > lo and a < hi and text[a:e].strip():
+                    out[i, off + 1 + j] = True
+            cursor = hi
+    return out
 
 
 def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
@@ -43,22 +111,56 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     model = policy.model
     expert = model.paligemma_with_expert.gemma_expert.model.layers
     tk = load_tokenizer()
-    terms = [dict(t) for t in spec["terms"]]
+    terms = [dict(t) for t in spec.get("terms", [])]
+    cag = spec.get("cag")
+    regions = (*REGIONS, *EXTRA_REGIONS)
     for t in terms:
-        assert ("mask" in t) != ("thresh" in t), f"a term has either mask or thresh: {t}"
+        assert not ("mask" in t and "thresh" in t), f"a term has mask or thresh, not both: {t}"
+        assert any(k in t for k in ("mask", "thresh", "prefix")), f"empty term: {t}"
         for c in t.get("mask", []):
-            assert c["region"] in REGIONS and all(0 <= L < N_LAYERS for L in c["layers"]), c
+            assert c["region"] in regions and all(0 <= L < N_LAYERS for L in c["layers"]), c
+        for c in t.get("prefix", []):
+            assert c["rows"] in regions and c["cols"] in regions, c
         t.setdefault("thresh_regions", ["cam1", "cam2", "instr", "textrest"])
     steps = set(spec["steps"]) if "steps" in spec else None
     dims = int(spec.get("dims", 6))
-    st: dict[str, Any] = {"k": 0, "mode": None}
+    st: dict[str, Any] = {"k": 0, "mode": None, "off": False}
     stats: dict[str, float] = defaultdict(float)
     orig_embed, orig_denoise = model.embed_prefix, model.denoise_step
+    pwe = model.paligemma_with_expert
+    orig_pwe_forward = pwe.forward
+
+    def pwe_forward(*a: Any, **kw: Any) -> Any:
+        emb = kw.get("inputs_embeds")
+        if not st["off"] and emb is not None and emb[1] is None and kw.get("use_cache"):  # sample_actions prefix pass
+            st["prefix_kw"] = dict(kw)
+            st["alt"] = {}
+        return orig_pwe_forward(*a, **kw)
+
+    def alt_cache(ti: int, t: dict) -> Any:
+        """Prefix KV cache with the term's (rows → cols) reads blocked in the VLM; one per sample_actions call."""
+        if ti not in st["alt"]:
+            kw = dict(st["prefix_kw"])
+            am = kw["attention_mask"]
+            blk = torch.zeros(am.shape[0], am.shape[-2], am.shape[-1], dtype=torch.bool, device=am.device)
+            for c in t["prefix"]:
+                blk |= st["reg"][c["rows"]][:, :, None] & st["reg"][c["cols"]][:, None, :]
+            kw["attention_mask"] = torch.where(blk[:, None], torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE,
+                                                                               dtype=am.dtype, device=am.device), am)
+            with torch.inference_mode():
+                _, st["alt"][ti] = orig_pwe_forward(**kw)
+            stats["alt_prefix_calls"] += 1
+        return st["alt"][ti]
 
     def embed_wrapped(images: Any, img_masks: Any, tokens: Any, masks: Any, *a: Any, **kw: Any) -> Any:
         out = orig_embed(images, img_masks, tokens, masks, *a, **kw)
+        if st["off"]:
+            return out
         pad = out[1]
         st["reg"] = {r: m & pad.bool() for r, m in region_masks(tk, tokens, masks, pad).items()}
+        st["reg"]["all"] = pad.bool()
+        st["reg"]["name"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1]).to(pad.device) & pad.bool()
+        stats["name_found"] += float(st["reg"]["name"].any(-1).sum())
         st["P"] = pad.shape[1]
         st["k"] = 0
         stats["prefix_calls"] += 1
@@ -135,21 +237,25 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         return s is None or k in s
 
     def denoise_wrapped(prefix_pad_masks: Any, past_key_values: Any, x_t: Any, timestep: Any) -> Any:
+        if st["off"]:
+            return orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
         k = st["k"]
-        active = [t for t in terms if term_on(t, k)]
+        active = [(ti, t) for ti, t in enumerate(terms) if term_on(t, k)]
         st["k"] += 1
         if not active:
             st["mode"] = None
             return orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
         st["cache"] = past_key_values
-        st["mode"] = "record" if any("thresh" in t for t in active) else None
+        st["mode"] = "record" if any("thresh" in t for _, t in active) else None
         st["mass"] = {}
         v = orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
         out = v.clone()
-        for t in active:
-            st["cols"] = fixed_cols(t) if "mask" in t else thresh_cols(t, past_key_values)
+        for ti, t in active:
+            st["cols"] = (fixed_cols(t) if "mask" in t else
+                          thresh_cols(t, past_key_values) if "thresh" in t else {})
             st["mode"] = "mask"
-            vi = orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
+            cache = alt_cache(ti, t) if "prefix" in t else past_key_values
+            vi = orig_denoise(prefix_pad_masks, cache, x_t, timestep)
             out[..., :dims] = out[..., :dims] + t["w"] * (v[..., :dims] - vi[..., :dims])
             stats["guided_terms"] += 1
             stats["dv_norm"] += float((v[..., :dims] - vi[..., :dims]).norm(dim=-1).mean())
@@ -159,14 +265,37 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         stats["guided_steps"] += 1
         return out
 
+    orig_sample = model.sample_actions
+
+    def sample_cag(images: Any, img_masks: Any, tokens: Any, masks: Any, states: Any = None, state_masks: Any = None,
+                   noise: Any = None, num_steps: Any = None, **kw: Any) -> Any:
+        """CAG: a = a_u + ω (a_c − a_u), a_u sampled from the same noise with the whole prompt masked out."""
+        if noise is None:
+            cfg = model.config
+            noise = model.sample_noise((tokens.shape[0], cfg.chunk_size, cfg.max_action_dim), tokens.device)
+        a_c = orig_sample(images, img_masks, tokens, masks, states, state_masks, noise=noise, num_steps=num_steps, **kw)
+        st["off"] = True
+        try:
+            a_u = orig_sample(images, img_masks, torch.zeros_like(tokens), torch.zeros_like(masks), states,
+                              state_masks, noise=noise, num_steps=num_steps, **kw)
+        finally:
+            st["off"] = False
+        stats["cag_calls"] += 1
+        return a_u + float(cag["omega"]) * (a_c - a_u)
+
     handles = [expert[L].self_attn.register_forward_pre_hook(pre_hook(L), with_kwargs=True) for L in range(N_LAYERS)]
     model.embed_prefix = embed_wrapped
     model.denoise_step = denoise_wrapped
+    pwe.forward = pwe_forward
+    if cag:
+        model.sample_actions = sample_cag
 
     def detach() -> None:
         for h in handles:
             h.remove()
-        del model.embed_prefix, model.denoise_step
+        del model.embed_prefix, model.denoise_step, pwe.forward
+        if cag:
+            del model.sample_actions
 
     policy._guide_detach = detach
     return {"stats": stats, "spec": spec}

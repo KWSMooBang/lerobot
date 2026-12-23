@@ -58,6 +58,9 @@ def run_episode(
     log: dict[str, list] = {k: [] for k in ("eef_pos", "gripper_qpos", "action", "goal_pro", "goal_orig")}
     grasped: list[str] = []
     contacts: list[str] = []
+    prev_cmd = -1.0  # the gripper starts open
+    first_close: tuple | None = None  # (t, object, body): PSG reach-2 first close
+    first_contact_bodies: tuple | None = None  # (t, bodies)
 
     def frame(t: int) -> None:
         if video:
@@ -84,6 +87,13 @@ def run_episode(
         if orig and t_orig is None:
             t_orig = t
         touched, grasp = env.contacts()
+        probe = getattr(env, "probe", None)
+        if probe is not None:
+            if first_close is None and float(a[6]) > 0 >= prev_cmd:
+                first_close = (t, *probe.nearest())
+            if first_contact_bodies is None and touched:
+                first_contact_bodies = (t, probe.touched_bodies())
+        prev_cmd = float(a[6])
         contacts.append("|".join(touched))
         grasped.append("|".join(grasp))
         log["eef_pos"].append(obs["robot0_eef_pos"])
@@ -120,6 +130,11 @@ def run_episode(
         "first_grasp_object": first_grasp,
         "first_grasp_t": first_grasp_t,
         "first_contact_object": next((c.split("|")[0] for c in contacts if c), None),
+        "first_contact_objects": next((c.split("|") for c in contacts if c), None),
+        "first_contact_bodies": first_contact_bodies[1] if first_contact_bodies else None,
+        "first_close_t": first_close[0] if first_close else None,
+        "first_close_object": first_close[1] if first_close else None,
+        "first_close_body": first_close[2] if first_close else None,
         "n_steps": t,
         "time_policy_s": round(t_policy, 2),
         "time_env_s": round(t_env, 2),
@@ -145,7 +160,7 @@ def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
     rep = int(unit.get("repeat_idx", 0))
     done = {episode_key(r) for r in read_jsonl(ep_path)}
     root = Path(unit["pro_root"])
-    entry = catalog.task_entry(
+    entry = unit.get("entry") or catalog.task_entry(
         root,
         unit["suite"],
         unit["axis"],
@@ -157,16 +172,17 @@ def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
     env = None
     cap = unit.get("video_cap")
     written = 0
-    for init_idx in range(int(unit["episodes"])):
+    starts = list(unit.get("starts") or range(int(unit["episodes"])))
+    for n_run, init_idx in enumerate(starts):
         key = (unit["task_id"], unit["axis"], unit["level"], init_idx, rep)
         if key in done:
             continue
         if env is None:
             env = env_for(entry, unit)
-            if unit["episodes"] > len(env.init_states):
+            if max(starts) >= len(env.init_states):
                 raise ValueError(f"{entry['init']}: only {len(env.init_states)} init states")
         seed = episode_seed(int(unit["seed"]), rep, unit["task_id"], init_idx)
-        video = cap is None or init_idx < cap
+        video = cap is None or n_run < cap
         t0 = time.time()
         res = run_episode(client, env, entry, unit, init_idx, seed, video)
         rel = video_rel(unit["suite"], unit["task_id"], unit["axis"], unit["level"], init_idx, rep)
@@ -198,6 +214,7 @@ def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
             "init_file": entry["init"],
             "pro_task": entry["task_name"],
             "pro_dir": entry["dir"],
+            **{k: entry[k] for k in ("block", "reach_rule", "reach_target") if k in entry},
             **res,
             "dual": entry["dual"],
             "early_stop": not entry["dual"],

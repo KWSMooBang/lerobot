@@ -1,0 +1,15 @@
+description: PSG (arXiv 2611.32206) evaluation blocks on the LIBERO-PRO install - LIBERO 4 suites, PRO Position (O/G/S), PRO Task (O/G/S); 10 tasks x start states 0-49 each, seed 7, the blocks' step limits
+defaults:
+  seed: 7
+  video: first:1
+jobs:
+  - {benchmark: psg_block, suite: L-S, perturbation: psg}
+  - {benchmark: psg_block, suite: L-O, perturbation: psg}
+  - {benchmark: psg_block, suite: L-G, perturbation: psg}
+  - {benchmark: psg_block, suite: L-L, perturbation: psg}
+  - {benchmark: psg_block, suite: PP-S, perturbation: psg}
+  - {benchmark: psg_block, suite: PP-O, perturbation: psg}
+  - {benchmark: psg_block, suite: PP-G, perturbation: psg}
+  - {benchmark: psg_block, suite: PT-S, perturbation: psg}
+  - {benchmark: psg_block, suite: PT-O, perturbation: psg}
+  - {benchmark: psg_block, suite: PT-G, perturbation: psg}

@@ -123,6 +123,29 @@ class ContactProbe:
             ids(grip.important_geoms["right_finger"]),
         )
         self.sim = e.sim
+        self.grip_site = m.site_name2id(grip.important_sites["grip_site"])
+        self.obj_geoms = np.array(sorted(self.geom_obj), dtype=int)
+
+    def nearest(self) -> tuple[str | None, str | None]:
+        """(object / fixture, body) owning the geom whose centre is nearest the gripper site (PSG reach-2
+        `first_close` labeller: every geom of the entity counts, no distance limit)."""
+        if not len(self.obj_geoms):
+            return None, None
+        d = self.sim.data
+        dist = np.linalg.norm(d.geom_xpos[self.obj_geoms] - d.site_xpos[self.grip_site], axis=1)
+        g = int(self.obj_geoms[int(np.argmin(dist))])
+        return self.geom_obj[g], self.sim.model.body_id2name(int(self.sim.model.geom_bodyid[g]))
+
+    def touched_bodies(self) -> list[str]:
+        """Bodies of objects / fixtures in contact with a gripper geom (for part-level first contact)."""
+        d, m = self.sim.data, self.sim.model
+        out = set()
+        for i in range(d.ncon):
+            c = d.contact[i]
+            for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
+                if a in self.grip_geoms and b in self.geom_obj:
+                    out.add(m.body_id2name(int(m.geom_bodyid[b])))
+        return sorted(out)
 
     def __call__(self) -> tuple[list[str], list[str]]:
         d = self.sim.data
