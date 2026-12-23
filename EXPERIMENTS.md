@@ -519,6 +519,7 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 
 ## T093 circuit tracing 31단계: 남은 축 PoC (head · denoising step · 과제 중간부터 · 대상 vs 목적지) — 목적지 정보는 잡은 뒤 이미지 KV 로 읽히고 지시문 token 에 더 오래 남음, 지시문 정보는 denoising 마지막 step 들에서 쓰임 (VGI-104 GPU 6, 2026-12-21–)
 - 사람 지시 "4가지 항목에 대한 실험 (너무 많은 pair 말고 적당한 양) 설계" · "6번 gpu … VLABench 실험이랑 동시에". 공식 pi05_libero, 쌍 · 변형 = phase30. 결과 /outputs/VLA-shortcut-exps/analysis/circuit_tracing/phase32/. phase26_screen.py `--steps-mode` · `--pair-ids`.
+- compose 손목 KV 층 창 (Goal compose follow 3쌍 × 10 episode, 12 job): L8-15 0.12 · L12-14 0.00 · L14 0.00 (Goal train 65쌍 L8-15 0.60 · L12-14 0.20). compose 쌍은 손목 8–15층 창만으론 B 로 거의 안 감; 3쌍뿐이라 경향만.
 - 항목 4(a) T091 자료 재분석 (영역 KV, 목적지 / 대상(Goal) / 대상(Object)): 이미지 0.92 / 1.06 / 0.86, 손목 0.81 / 0.89 / 0.44, agentview 0.0, text ≈ 0.
 - 항목 2 open-loop denoising step screen (Goal 20쌍, 162 조건 / frame): KV 전부를 한 step 만 B 로 step 0–9 = 0.01 … 0.10 · 0.18 · 0.42 (7 · 8 · 9), 0..k 누적 k = 7 · 8 = 0.30 · 0.57, k..9 = 7–9 0.80 · 8–9 0.66; 이미지 KV step 9 하나 0.25 · 0–8 0.34, 손목 0.20 · 0.26.
 - 항목 3 · 4 closed-loop (잡기 전 pre / 잡은 뒤 post 만 patch, 20쌍 × 10 episode): 목적지만 다른 8쌍 post:kv_img_L8-15 0.75 · post:손목 0.62 · post:agentview 0.01, pre:kv_img 0.11 (5쌍); 대상이 다른 Goal 쌍 pre:kv_img 1.0 · post 0; Object 10쌍 post 0 (목적지 같음). 대상 단어 residual (s층부터 B, 같은 길이 6쌍): 목적지 s = 3 · 5 · 7 → 1.00 · 0.90 · 0.65, 대상 (Object) 0.95 · 0.07 · 0.00. ga2b9 · ga9b2 는 목적지 쌍인데 post 0 (확인 필요).
