@@ -9,7 +9,8 @@ A term masks either fixed cells ({"region", "layers"} list, regions as ko_hooks:
 textrest) or, with "thresh": θ, the (region × layer) cells whose influence share at this step and sample is ≥ θ:
 influence E = action-token attention mass on the region (mean over heads and action rows) × mean ‖v‖ of its keys'
 values (the E_attn estimator of stage 0-c, top-cell agreement with the true knockout effect 0.86), share = E / Σ E over
-`thresh_regions` × all 18 layers; with "below": true the cells whose share is < θ instead (inverse threshold: every
+`thresh_regions` × all 18 layers; "cum": X instead picks the largest cells until their shares sum to ≥ X, "topk": k
+the k largest (model-agnostic: π0's influence is flatter than π0.5's, top cell ≈ 4 % vs ≈ 15–30 %); with "below": true the cells whose share is < θ instead (inverse threshold: every
 low-influence cell masked at once, so v − v_i is their joint contribution). The mass is computed from the unmasked pass's own q / k (eager, extra matmul).
 
 SC_GUIDE='<json>' (attached by common.load_policy):
@@ -27,12 +28,15 @@ Extra regions here: "all" (every prefix token), "name" (tokens of every noun phr
 PSG's direct cut reads "every prompt token from <bos> to the closing newline" = region "text".
 "cag": {"omega": ω} (top level, alone or with terms): CAG as released (Fang et al. 2026; PSG's adapter): a second
 full sample with the prompt masked out (token mask all zero), same noise, then a = a_u + ω (a_c − a_u) on all dims.
+Works for π0.5 and π0 (lerobot PI0Policy: same PaliGemma + Gemma expert; π0's suffix starts with a state token,
+which the mass leaves out: only the last chunk_size rows are read).
 SC_GUIDE_LOG=<path>: call counts and, for thresh terms, how often each (region, layer) cell was masked.
 """
 
 from __future__ import annotations
 
 import atexit
+import inspect
 import json
 import os
 import re
@@ -116,6 +120,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     cag = spec.get("cag")
     regions = (*REGIONS, *EXTRA_REGIONS)
     for t in terms:
+        for k in ("cum", "topk"):  # model-agnostic selectors (θ does not transfer across models): same machinery
+            if k in t:
+                assert "thresh" not in t, f"a term has one of thresh / cum / topk: {t}"
+                t["thresh"], t["_sel"] = None, k
         assert not ("mask" in t and "thresh" in t), f"a term has mask or thresh, not both: {t}"
         assert any(k in t for k in ("mask", "thresh", "prefix")), f"empty term: {t}"
         for c in t.get("mask", []):
@@ -179,7 +187,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         keys = torch.cat([kp, k], 2).float()
         keys = keys.repeat_interleave(q.shape[1] // keys.shape[1], 1)
         logits = (q.float() @ keys.transpose(-1, -2)) * attn.scaling + kwargs["attention_mask"].float()
-        return logits.softmax(-1)[..., : st["P"]].mean((1, 2))
+        # last chunk_size rows = action tokens (π0.5: the whole suffix; π0: drops the leading state token)
+        return logits.softmax(-1)[..., -model.config.chunk_size :, : st["P"]].mean((1, 2))
 
     def pre_hook(L: int) -> Any:
         def hook(m: Any, args: tuple, kwargs: dict) -> Any:
@@ -220,7 +229,17 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             E.append(torch.stack(row, -1))
         E = torch.stack(E, 1)
         share = E / E.sum((1, 2), keepdim=True).clamp(min=1e-12)
-        sel = share < t["thresh"] if t.get("below") else share >= t["thresh"]  # (B, L, R)
+        if t.get("_sel") == "topk":  # the k largest cells
+            flat = share.flatten(1)
+            sel = torch.zeros_like(flat, dtype=torch.bool).scatter_(1, flat.topk(int(t["topk"]), 1).indices, True)
+            sel = sel.view_as(share)
+        elif t.get("_sel") == "cum":  # largest cells first until their shares sum to ≥ X (the crossing cell included)
+            flat = share.flatten(1)
+            srt, idx = flat.sort(1, descending=True)
+            keep = (srt.cumsum(1) - srt) < float(t["cum"])
+            sel = torch.zeros_like(keep).scatter_(1, idx, keep).view_as(share)
+        else:
+            sel = share < t["thresh"] if t.get("below") else share >= t["thresh"]  # (B, L, R)
         out: dict[int, Any] = {}
         for L in range(N_LAYERS):
             c = torch.zeros_like(st["reg"][regs[0]])
@@ -230,6 +249,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             if bool(c.any()):
                 out[L] = c
         stats["thresh_samples"] += sel.shape[0]
+        stats["thresh_share_max"] += float(share.amax((1, 2)).sum())  # / thresh_samples = mean top-cell share
         stats["thresh_cells"] += float(sel.float().sum())
         return out
 
@@ -237,26 +257,39 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         s = t.get("steps", steps)
         return s is None or k in s
 
-    def denoise_wrapped(prefix_pad_masks: Any, past_key_values: Any, x_t: Any, timestep: Any) -> Any:
+    pkv_pos = list(inspect.signature(orig_denoise).parameters).index("past_key_values")
+
+    def denoise_wrapped(*a: Any, **kw: Any) -> Any:
+        """π0.5 denoise_step(prefix_pad_masks, past_key_values, x_t, timestep) and π0's (state, prefix_pad_masks,
+        past_key_values, x_t, timestep): only past_key_values is read / swapped."""
         if st["off"]:
-            return orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
+            return orig_denoise(*a, **kw)
+        past_key_values = kw["past_key_values"] if "past_key_values" in kw else a[pkv_pos]
+
+        def call(cache: Any) -> Any:
+            if "past_key_values" in kw:
+                return orig_denoise(*a, **{**kw, "past_key_values": cache})
+            aa = list(a)
+            aa[pkv_pos] = cache
+            return orig_denoise(*aa, **kw)
+
         k = st["k"]
         active = [(ti, t) for ti, t in enumerate(terms) if term_on(t, k)]
         st["k"] += 1
         if not active:
             st["mode"] = None
-            return orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
+            return call(past_key_values)
         st["cache"] = past_key_values
         st["mode"] = "record" if any("thresh" in t for _, t in active) else None
         st["mass"] = {}
-        v = orig_denoise(prefix_pad_masks, past_key_values, x_t, timestep)
+        v = call(past_key_values)
         out = v.clone()
         for ti, t in active:
             st["cols"] = (fixed_cols(t) if "mask" in t else
                           thresh_cols(t, past_key_values) if "thresh" in t else {})
             st["mode"] = "mask"
             cache = alt_cache(ti, t) if "prefix" in t else past_key_values
-            vi = orig_denoise(prefix_pad_masks, cache, x_t, timestep)
+            vi = call(cache)
             out[..., :dims] = out[..., :dims] + t["w"] * (v[..., :dims] - vi[..., :dims])
             stats["guided_terms"] += 1
             stats["dv_norm"] += float((v[..., :dims] - vi[..., :dims]).norm(dim=-1).mean())
@@ -268,17 +301,18 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
 
     orig_sample = model.sample_actions
 
-    def sample_cag(images: Any, img_masks: Any, tokens: Any, masks: Any, states: Any = None, state_masks: Any = None,
-                   noise: Any = None, num_steps: Any = None, **kw: Any) -> Any:
-        """CAG: a = a_u + ω (a_c − a_u), a_u sampled from the same noise with the whole prompt masked out."""
+    def sample_cag(images: Any, img_masks: Any, tokens: Any, masks: Any, *rest: Any, noise: Any = None,
+                   num_steps: Any = None, **kw: Any) -> Any:
+        """CAG: a = a_u + ω (a_c − a_u), a_u sampled from the same noise with the whole prompt masked out.
+        rest = (states, state_masks) for π0.5, (state,) for π0."""
         if noise is None:
             cfg = model.config
             noise = model.sample_noise((tokens.shape[0], cfg.chunk_size, cfg.max_action_dim), tokens.device)
-        a_c = orig_sample(images, img_masks, tokens, masks, states, state_masks, noise=noise, num_steps=num_steps, **kw)
+        a_c = orig_sample(images, img_masks, tokens, masks, *rest, noise=noise, num_steps=num_steps, **kw)
         st["off"] = True
         try:
-            a_u = orig_sample(images, img_masks, torch.zeros_like(tokens), torch.zeros_like(masks), states,
-                              state_masks, noise=noise, num_steps=num_steps, **kw)
+            a_u = orig_sample(images, img_masks, torch.zeros_like(tokens), torch.zeros_like(masks), *rest,
+                              noise=noise, num_steps=num_steps, **kw)
         finally:
             st["off"] = False
         stats["cag_calls"] += 1

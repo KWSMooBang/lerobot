@@ -1,0 +1,9 @@
+description: pipeline smoke for agnostic_position (libero_object unperturbed, 1 episode per task)
+defaults:
+  seed: 7
+jobs:
+  - benchmark: libero_pro
+    suite: libero_object
+    perturbation: none
+    levels: [original]
+    episodes: 1

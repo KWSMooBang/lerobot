@@ -1,0 +1,43 @@
+{
+ "_doc": "guide_any specs (kvmask/guide_any) for run_agnostic.sh. GR00T N1.7: 4 denoising steps, so \u03c00.5's late half (steps 5-9 of 10) = steps 2-3. cum 0.2 \u2248 \u03c00.5 th05 (3.0 cells/step, Jaccard 0.71 on VLA-MI phase40 states); \u03b8 does not transfer across models. GR00T: VLA-MI phase36 found step 3 alone carries 0.80-0.87 of the instruction effect (cum02_s3).",
+ "base": null,
+ "cum02_p2": {
+  "steps": [
+   2,
+   3
+  ],
+  "terms": [
+   {
+    "cum": 0.2,
+    "w": 2.0
+   }
+  ]
+ },
+ "cum02_p2_all": {
+  "terms": [
+   {
+    "cum": 0.2,
+    "w": 2.0
+   }
+  ]
+ },
+ "cum02_s3": {
+  "steps": [
+   3
+  ],
+  "terms": [
+   {
+    "cum": 0.2,
+    "w": 2.0
+   }
+  ]
+ },
+ "cum02_p1_all": {
+  "terms": [
+   {
+    "cum": 0.2,
+    "w": 1.0
+   }
+  ]
+ }
+}

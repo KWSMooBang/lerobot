@@ -121,6 +121,13 @@ class CalvinPi05:
         self.stats = norm_stats(snapshot(ckpt))
         self.tokenizer = load_tokenizer()
         self.device = device
+        import os
+
+        if spec := os.environ.get("SC_GUIDE"):  # KV-masking guidance (kvmask/guide_hooks.py; same spec as LIBERO)
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kvmask"))
+            import guide_hooks
+
+            self.meta.update(guide_hooks.guide_from_env(self.policy, spec))
 
     def batch(self, static: np.ndarray, gripper: np.ndarray, text: str | list[str]) -> dict[str, torch.Tensor]:
         texts = [text] if isinstance(text, str) else list(text)

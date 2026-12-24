@@ -13,6 +13,7 @@ exec modes (recorded by clients in run identities; T004 rule: never pair across 
 from __future__ import annotations
 
 import inspect
+import os
 import sys
 import time
 from collections import deque
@@ -39,6 +40,7 @@ from bench.core.protocol import (  # noqa: E402
 from lerobot.utils.constants import ACTION, OBS_STATE  # noqa: E402
 
 LIBERO_IMAGE_MAP = {"image": "observation.images.image", "image2": "observation.images.image2"}
+OTHER_MODELS = ("groot:", "molmoact2:")  # official HF LIBERO weights via other_models/loaders.py (per-suite GR00T)
 PI_TOKENIZER_TYPES = ("pi0", "pi05", "pi0_fast")  # gated paligemma tokenizer → common.load_policy fallback
 
 
@@ -93,7 +95,7 @@ def check_action_space(cfg: Any) -> None:
 def auto_libero_adapter(ckpt: str) -> str | None:
     """LIBERO finetune whose config + processors a non-LIBERO checkpoint of the same type needs
     (pi05_base → pi05lib); None when the checkpoint already has the LIBERO input keys."""
-    if ckpt.startswith("openpi:"):  # openpi's official LIBERO checkpoint brings its own inputs / outputs
+    if ckpt.startswith(("openpi:", *OTHER_MODELS)):  # official LIBERO checkpoints with their own inputs / outputs
         return None
     from common import POLICY_CKPT, needs_libero_adapter
 
@@ -139,6 +141,18 @@ def load_any(ckpt: str, adapter: str | None, suite: str, n_action_steps: int, de
             "pi05", ckpt, suite, n_action_steps, device
         )
         return Loaded(policy, pre, post, env_post, meta, "pi05")
+    if ckpt.startswith(OTHER_MODELS):  # groot:libero (weights of `suite`), molmoact2:libero
+        sys.path.insert(0, str(SHORTCUT / "other_models"))
+        import loaders
+
+        policy, pre, post, _env_pre, env_post, _tok, meta = loaders.load(ckpt, suite, n_action_steps, device)
+        if spec := os.environ.get("SC_GUIDE"):  # model-agnostic KV-masking guidance (kvmask/guide_any)
+            sys.path.insert(0, str(SHORTCUT / "kvmask"))
+            from guide_any import guide_any_from_env
+
+            meta.update(guide_any_from_env(policy, spec))
+        meta["suite_weights"] = suite
+        return Loaded(policy, pre, post, env_post, meta, meta["policy_type"])
     ptype = PreTrainedConfig.from_pretrained(adapter or ckpt).type
     if ptype in PI_TOKENIZER_TYPES or adapter:
         policy, pre, post, _env_pre, env_post, _tok, meta = load_policy(
@@ -157,6 +171,12 @@ def load_any(ckpt: str, adapter: str | None, suite: str, n_action_steps: int, de
     env_cfg = LiberoEnvConfig(task=suite)
     policy = make_policy(cfg=cfg, env_cfg=env_cfg, pretrained_path=ckpt)
     policy.eval()
+    guide_meta: dict[str, Any] = {}
+    if spec := os.environ.get("SC_GUIDE"):  # model-agnostic KV-masking guidance (kvmask/guide_any)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kvmask"))
+        from guide_any import guide_any_from_env
+
+        guide_meta = guide_any_from_env(policy, spec)
     pre, post = make_pre_post_processors(
         policy_cfg=cfg, pretrained_path=ckpt, preprocessor_overrides={"device_processor": {"device": device}}
     )
@@ -171,6 +191,7 @@ def load_any(ckpt: str, adapter: str | None, suite: str, n_action_steps: int, de
         "env_observation_hw": [env_cfg.observation_height, env_cfg.observation_width],
         "control_mode": env_cfg.control_mode,
         "libero_adapter": None,
+        **guide_meta,
     }
     return Loaded(policy, pre, post, env_post, meta, cfg.type)
 
@@ -228,6 +249,8 @@ class Engine:
                 policy, pre, loaded.post, None, loaded.env_post, loaded.inf_meta, device, n_action_steps
             )
         feats = list((getattr(cfg, "image_features", None) or {}).keys())
+        if type(pre).__name__ == "RenamePre":  # other_models.loaders: takes the LIBERO keys, renames image2 inside
+            feats = list(LIBERO_IMAGE_MAP.values())
         missing = [k for k in self.image_map.values() if feats and k not in feats]
         if missing:
             raise SystemExit(f"policy image features {feats} lack {missing}; pass --image-map")
