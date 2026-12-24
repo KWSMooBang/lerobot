@@ -1432,5 +1432,18 @@
     "w": 2.0
    }
   ]
+ },
+ "th02nt_p2_all": {
+  "terms": [
+   {
+    "thresh": 0.02,
+    "w": 2.0,
+    "thresh_regions": [
+     "cam1",
+     "cam2",
+     "instr"
+    ]
+   }
+  ]
  }
 }
