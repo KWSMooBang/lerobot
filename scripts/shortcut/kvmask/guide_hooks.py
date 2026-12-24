@@ -11,7 +11,9 @@ influence E = action-token attention mass on the region (mean over heads and act
 values (the E_attn estimator of stage 0-c, top-cell agreement with the true knockout effect 0.86), share = E / Σ E over
 `thresh_regions` × all 18 layers; "cum": X instead picks the largest cells until their shares sum to ≥ X, "topk": k
 the k largest; "keep": true masks everything BUT the chosen cells (keep-only pass: w −1 = replace v by the velocity
-computed from the chosen cells alone, w −2 = extrapolate past it) (model-agnostic: π0's influence is flatter than π0.5's, top cell ≈ 4 % vs ≈ 15–30 %); with "below": true the cells whose share is < θ instead (inverse threshold: every
+computed from the chosen cells alone, w −2 = extrapolate past it); with "prefix" and "swap_cells": true the chosen
+cells are not masked but read from the term's alt prefix KV (e.g. rows img → cols instr blocked in the VLM: the
+instruction-blind version of just those cells; cell-local instruction contrast) (model-agnostic: π0's influence is flatter than π0.5's, top cell ≈ 4 % vs ≈ 15–30 %); with "below": true the cells whose share is < θ instead (inverse threshold: every
 low-influence cell masked at once, so v − v_i is their joint contribution). The mass is computed from the unmasked pass's own q / k (eager, extra matmul).
 
 SC_GUIDE='<json>' (attached by common.load_policy):
@@ -162,6 +164,19 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             stats["alt_prefix_calls"] += 1
         return st["alt"][ti]
 
+    def swap_cache(base: Any, alt: Any, cols: dict[int, Any]) -> Any:
+        """Copy of `base` whose (layer, column) cells in `cols` hold `alt`'s keys / values."""
+        import copy
+
+        out = copy.deepcopy(base)
+        for L, c in cols.items():
+            m = c[:, None, :, None]  # (B, 1, P, 1)
+            lay, src = out.layers[L], alt.layers[L]
+            lay.keys = torch.where(m, src.keys, lay.keys)
+            lay.values = torch.where(m, src.values, lay.values)
+        stats["swapped_cells"] += float(sum(c.any(-1).float().sum() for c in cols.values()))
+        return out
+
     def embed_wrapped(images: Any, img_masks: Any, tokens: Any, masks: Any, *a: Any, **kw: Any) -> Any:
         out = orig_embed(images, img_masks, tokens, masks, *a, **kw)
         if st["off"]:
@@ -291,7 +306,11 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             st["cols"] = (fixed_cols(t) if "mask" in t else
                           thresh_cols(t, past_key_values) if "thresh" in t else {})
             st["mode"] = "mask"
-            cache = alt_cache(ti, t) if "prefix" in t else past_key_values
+            if t.get("swap_cells"):  # chosen cells read from the term's alt prefix (no masking): cell-local contrast
+                cache = swap_cache(past_key_values, alt_cache(ti, t), st["cols"])
+                st["cols"] = {}
+            else:
+                cache = alt_cache(ti, t) if "prefix" in t else past_key_values
             vi = call(cache)
             out[..., :dims] = out[..., :dims] + t["w"] * (v[..., :dims] - vi[..., :dims])
             stats["guided_terms"] += 1
