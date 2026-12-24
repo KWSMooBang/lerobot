@@ -63,8 +63,8 @@ def load(run: Path) -> dict[tuple, dict[str, Any]]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/outputs/VLA-activation-masking-train/kvmask/guide/pro")
-    ap.add_argument("--prefix", default="psg-,psgcf-,psgpl-",
-                    help="run-id prefixes of the protocol runs (psg-<c>: LIBERO/PRO, psgcf-<c>: LIBERO-CF, psgpl-<c>: LIBERO-Plus Layout); same <c> merged")
+    ap.add_argument("--prefix", default="psg-,psg2-,psgcf-,psgpl-",
+                    help="run-id prefixes of the protocol runs (psg-<c>: LIBERO/PRO, psgcf-<c>: LIBERO-CF, psgpl-<c>: LIBERO-Plus Layout; psg2-<c>: re-runs, whose blocks replace psg-<c>'s); same <c> merged")
     ap.add_argument("--base", default="base")
     ap.add_argument("--csv", default=None)
     ap.add_argument("--starts", default=None,
@@ -77,10 +77,14 @@ def main() -> None:
             lo, _, hi = part.partition("-")
             keep.update(range(int(lo), int(hi or lo) + 1))
     runs: dict[str, dict] = {}
-    for pre in a.prefix.split(","):
+    for pre in a.prefix.split(","):  # a later prefix's run replaces whole blocks of an earlier one (psg2-: re-runs)
         for p in sorted((Path(a.root) / "runs").glob(f"{pre}*")):
-            runs.setdefault(p.name[len(pre):], {}).update(
-                {k: v for k, v in load(p).items() if keep is None or k[2] in keep})
+            new = {k: v for k, v in load(p).items() if keep is None or k[2] in keep}
+            cur = runs.setdefault(p.name[len(pre):], {})
+            blocks = {k[0] for k in new}
+            for k in [k for k in cur if k[0] in blocks]:
+                del cur[k]
+            cur.update(new)
     base = runs.get(a.base, {})
     rows = []
     for name, ep in runs.items():

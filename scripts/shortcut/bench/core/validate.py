@@ -137,9 +137,10 @@ def validate_battery(battery: dict[str, Any], backend: str = "libero") -> Valida
                 except ValueError:
                     v.errors.append(f"{where}: tasks {j['tasks']!r}: not a list / range of ints")
                     tids = []
-                bad = [t for t in tids if t < 0 or t > 9]
+                n_tasks = max(10, len(e.get("tasks") or ()))  # PSG blocks with more tasks list them all (PL: 1,525)
+                bad = [t for t in tids if t < 0 or t >= n_tasks]
                 if bad:
-                    v.errors.append(f"{where}: tasks {bad} outside 0-9")
+                    v.errors.append(f"{where}: tasks {bad} outside 0-{n_tasks - 1}")
                 have = set(e.get("tasks") or range(10))
                 if with_infeasible:
                     have |= {int(t) for t in infeasible}

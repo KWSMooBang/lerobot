@@ -273,7 +273,7 @@ class PsgBlockPlusAdapter(PsgBlockAdapter):
 
         blk = load_block("PL")
         e = entry(self.name, "PL", "perturbation", "psg", description=blk.get("title", "PL"),
-                  count=len(blk["tasks"]), tasks=list(range(10)))  # fmt: skip
+                  count=len(blk["tasks"]), tasks=list(range(len(blk["tasks"]))))  # fmt: skip
         e["missing"] = [] if self.root().exists() and self.python().exists() else [f"{self.name} install"]
         return [e]  # type: ignore[list-item]
 
