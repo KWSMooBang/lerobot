@@ -55,7 +55,7 @@ def attach_groot(policy: Any, spec: dict[str, Any]) -> GuideEngine:
     horizon = int(head.action_horizon)
     st: dict[str, Any] = {"zero": {}}
 
-    def dit_pre(m: Any, args: tuple, kwargs: dict) -> None:
+    def dit_pre(m: Any, args: tuple, kwargs: dict) -> Any:
         img = kwargs["image_mask"].bool()
         valid = kwargs["backbone_attention_mask"].bool()
         key = (img.data_ptr(), valid.data_ptr(), img.shape)
@@ -63,6 +63,29 @@ def attach_groot(policy: Any, spec: dict[str, Any]) -> GuideEngine:
             st["key"] = key
             cams = _cam_regions(img, valid)
             eng.set_regions({s: ({"text": (~img) & valid} if s in text_sites else cams) for s in sites})
+        if eng.mode == "ctx":
+            kwargs["encoder_hidden_states"] = st["alt"][eng.ctx]
+            return args, kwargs
+        return None
+
+    ctx_names = {t["ctx"] for t in eng.terms if "ctx" in t}
+    assert ctx_names <= {"img_no_text"}, ctx_names
+    orig_pbo = head.process_backbone_output
+
+    def pbo(backbone_output: Any) -> Any:
+        """Also build the alternative contexts: vl self-attention with image rows blocked from text columns."""
+        if ctx_names:
+            img = backbone_output["image_mask"].bool()
+            valid = backbone_output["backbone_attention_mask"].bool()
+            x = head.vlln(backbone_output["backbone_features"])
+            blk = img[:, :, None] & ((~img) & valid)[:, None, :]  # (B, S, S): image row → text column
+            add = bool_to_additive(~blk, x.dtype)
+            for b in getattr(head.vl_self_attention, "transformer_blocks", []):
+                x = b(x, attention_mask=add)
+            st["alt"] = {"img_no_text": x}
+        return orig_pbo(backbone_output)
+
+    head.process_backbone_output = pbo
 
     def block_pre(site: int) -> Any:
         def hook(m: Any, args: tuple, kwargs: dict) -> Any:
@@ -126,6 +149,7 @@ def attach_groot(policy: Any, spec: dict[str, Any]) -> GuideEngine:
         for h in handles:
             h.remove()
         g17.euler_integrate = orig_ei
+        del head.process_backbone_output
 
     eng.detach = detach  # type: ignore[attr-defined]
     return eng

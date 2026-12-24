@@ -22,6 +22,10 @@ Terms choose cells as in guide_hooks:
                                                                   θ scaled by the model's number of cells n
   {"cum": 0.3, "w": 2}                                            the fewest top cells holding ≥ 30 % of the influence
   {"topk": 4, "w": 2}                                             the k most influential cells
+  {"ctx": "img_no_text", "w": 5}                                  not a cell selection: the extra pass reads the
+                                                                  adapter's alternative context (GR00T: image tokens
+                                                                  blocked from the text in the vl self-attention,
+                                                                  PSG's grounding cut v_g)
 (π0.5 has 18 layers × 4 regions = 72 cells, where θ = 0.05 ≈ 3.6 × mean share; models with more sites spread the
 influence over more cells, so θ alone does not transfer: thresh_rel / cum / topk do.)
 influence E(site, region) = attention mass of the action rows on the region (mean over heads and rows, from the
@@ -43,7 +47,7 @@ from typing import Any
 import torch
 
 
-SELECTORS = ("mask", "thresh", "thresh_rel", "cum", "topk")
+SELECTORS = ("mask", "thresh", "thresh_rel", "cum", "topk", "ctx")
 
 
 class GuideEngine:
@@ -58,6 +62,7 @@ class GuideEngine:
                 c.setdefault("sites", c.get("layers"))
                 assert c["sites"] is not None and all(s in self.sites for s in c["sites"]), (c, self.sites)
         self.steps = set(spec["steps"]) if "steps" in spec else None
+        self.ctx: str | None = None
         self.dims = int(spec.get("dims", dims))
         self.k = 0
         self.mode: str | None = None
@@ -146,12 +151,21 @@ class GuideEngine:
         if not active:
             self.mode = None
             return fn(*a, **kw)
-        self.mode = "record" if any("mask" not in t for t in active) else None
+        self.mode = "record" if any("mask" not in t and "ctx" not in t for t in active) else None
         self.mass, self.vnorm = {}, {}
         v = fn(*a, **kw)
         out = v.clone()
         d = self.dims
         for t in active:
+            if "ctx" in t:  # the adapter swaps in an alternative context (e.g. image tokens that never read the text)
+                self._cols, self.ctx = {}, t["ctx"]
+                self.mode = "ctx"
+                vi = fn(*a, **kw)
+                self.ctx = None
+                out[..., :d] = out[..., :d] + t["w"] * (v[..., :d] - vi[..., :d])
+                self.stats["ctx_terms"] += 1
+                self.stats["dv_norm_ctx"] += float((v[..., :d] - vi[..., :d]).float().norm(dim=-1).mean())
+                continue
             self._cols = self._fixed(t) if "mask" in t else self._thresh(t)
             self.mode = "mask"
             if not self._cols:  # nothing selected: v_i = v, the term adds nothing
