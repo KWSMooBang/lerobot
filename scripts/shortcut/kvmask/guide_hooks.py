@@ -9,7 +9,8 @@ A term masks either fixed cells ({"region", "layers"} list, regions as ko_hooks:
 textrest) or, with "thresh": θ, the (region × layer) cells whose influence share at this step and sample is ≥ θ:
 influence E = action-token attention mass on the region (mean over heads and action rows) × mean ‖v‖ of its keys'
 values (the E_attn estimator of stage 0-c, top-cell agreement with the true knockout effect 0.86), share = E / Σ E over
-`thresh_regions` × all 18 layers. The mass is computed from the unmasked pass's own q / k (eager, extra matmul).
+`thresh_regions` × all 18 layers; with "below": true the cells whose share is < θ instead (inverse threshold: every
+low-influence cell masked at once, so v − v_i is their joint contribution). The mass is computed from the unmasked pass's own q / k (eager, extra matmul).
 
 SC_GUIDE='<json>' (attached by common.load_policy):
   {"terms": [{"mask": [{"region": "cam2", "layers": [14]}], "w": 1.0},
@@ -219,7 +220,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             E.append(torch.stack(row, -1))
         E = torch.stack(E, 1)
         share = E / E.sum((1, 2), keepdim=True).clamp(min=1e-12)
-        sel = share >= t["thresh"]  # (B, L, R)
+        sel = share < t["thresh"] if t.get("below") else share >= t["thresh"]  # (B, L, R)
         out: dict[int, Any] = {}
         for L in range(N_LAYERS):
             c = torch.zeros_like(st["reg"][regs[0]])
