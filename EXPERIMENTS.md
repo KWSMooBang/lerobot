@@ -552,6 +552,18 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - closed-loop (30 follow 쌍 × 10 episode, 기준선 B 0.96; closed/patch/r1): vl 전부 · 16층 지시문 단어 · step 3 만 모두 B 0.90–0.97 (A 0), step 0–1 만 B 0 · A 0.97, vl 텍스트 영역 B 0.55–0.60, vl 이미지 영역 B 0.00–0.04 (A 0.63–0.91). → open-loop 결론이 closed-loop 에서도 그대로.
 **판단**: keep (open-loop) — 지시문 정보의 이동은 LLM 이 아니라 그 뒤 vl self-attention 에서 일어나고, DiT 는 지시문 단어를 직접 읽는 길이 주, 이미지 토큰으로 옮겨진 정보가 보조. denoising 은 마지막 step 결정. next: closed-loop 기준선 · 영역 patch.
 
+## T103 circuit tracing 41단계: 실행 정보는 거의 모든 칸에 있음 · 영향력 칸은 action 요약만 조금 더 담음 · th05_p2 는 하던 실행을 더 세게 함 (공식 pi05_libero, CPU, 2026-12-24)
+
+- 요청: masking 세션 "7번" (이야기 3 을 "영향력 칸에 실행 정보가 밀집" 으로 바꿀 수 있나; 사람 승인 1단계 "시작", 물체 = 처음 잡은 물체). phase40 의 LIBERO-PRO Object position 5,888 호출 + masking 세션 pos-base / pos-th05_p2 기록.
+- 실행 변수: 물체 − eef · 거리 · 단계 (approach / near / held / after) · 다음 chunk · gripper 명령 · gripper 전환 · 30 step 안 drop. ridge, layout 단위 5-fold, episode 평균 뺀 within 변형.
+- 방법 주의: 읽은 벡터 (Σ w v) 는 action query 를 담음 (값이 고정인 지시문 L0 칸으로 gripper R² 0.96) → 칸 내용 = KV value (카메라 8×8 · 지시문 16 토큰) 의 PCA-256, 54 칸.
+- 실행 정보는 거의 모든 카메라 칸 · L1 이후 지시문 칸에 비슷하게 있음 (dist within 카메라 칸 0.83–0.905, 물체 상대 위치 0.74–0.84). 손목 L14 (영향 0.19) 순위: 물체 상대 위치 9 · 거리 8 · chunk 3 · gripper 4 · 단계 2 · 전환 2 · drop 12 / 54. 영향 없는 손목 L17 · L16 이 chunk · 단계 · drop 1위.
+- 4 칸 묶음: th05 상위 (손목 L13–15 · L17) 는 chunk · gripper · 전환에서 무작위 묶음보다 +0.03–0.05 (무작위 최대보다 +0.02), 위치 · 거리 · 단계 · drop 은 무작위 범위 안; 영향 합 0.009 인 묶음이 물체 상대 위치 0.835 (상위 0.809–0.828). 실패 장면에서 덜 읽히는 것은 모든 칸 공통.
+- th05_p2 (open-loop, 같은 frame): 접근 중 지금 다가가는 물체 쪽으로 더 빨리 (fail_other 는 잘못된 물체 쪽, cos 0.41), 잡은 직후 들어올림 +6–19% · 속도 +10%, gripper 불변. closed-loop 기록: fail_target → succ 43 ep 에서 drop 1.30 → 0.14, 첫 잡기 75 → 58 step, 30 step 들어올림 0.16 → 0.20 m; fail_other 49/63 유지.
+- 결과: /outputs/VLA-MI/circuit_tracing/phase41_exec/README.md. 스크립트 circuit/phase41_exec.py.
+
+**판단**: keep — "영향력 칸에 실행 정보 밀집" 은 약하게만 맞음 (action 요약 변수에서 작은 우위, 공간 상태는 영향과 무관). 수정안: expert 는 action 요약이 정리된 깊은 손목 칸 중 L14 를 주로 읽고, th05_p2 는 그 읽기를 키워 원래 실행을 더 세게 해 놓침을 줄임. 2단계 (guided 궤적 칸 내용, GPU 7) 는 칸 내용이 이미지로만 정해져 생략. 다음: 칸 내용의 실행 변수 방향만 지웠을 때 action 변화 (인과 검사).
+
 ## T102 circuit tracing 40단계: KV 칸 영향력 추정치 검증 · 영향력 칸은 지시문-물체 바인딩을 담지 않음 · th05_p2 는 방향을 바꾸지 않음 (open-loop, 공식 pi05_libero, VGI-104 GPU 5, 2026-12-24)
 
 - 요청: masking 세션 "5번 분석" (사람 승인 "5번 gpu에서 진행하자"). LIBERO-PRO Object position pos-base 250 ep 를 action replay (eef 차이 0) → 5,888 호출 + 깨끗한 LIBERO-Object 50 ep (718 호출).
