@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -75,9 +76,11 @@ def block_entry(root: Path, block: dict[str, Any], task: dict[str, Any], check: 
         "dual": False,  # the block's own goal, early stop at it (PSG: stop = predicate)
         "goal_changed": False,
         "block": block["block"],
-        "dimension": {"PP": "position", "PT": "task", "OS": "position"}.get(block["block"].split("-")[0], "none"),
+        "dimension": {"PP": "position", "PT": "task", "OS": "position", "CF": "language"}.get(block["block"].split("-")[0], "none"),
         "reach_rule": reach.get("rule"),
         "reach_target": reach.get("target"),
+        **({"predicate": task["predicate"], "training_condition": task.get("training_condition")}
+           if task.get("predicate") else {}),
     }
 
 
@@ -85,6 +88,25 @@ class PsgBlockAdapter(LiberoProAdapter):
     name = "psg_block"
     suites = PRO_BLOCKS
     job_keys = frozenset({"start_states"})
+
+    def root(self) -> Path:
+        return catalog.pro_root()
+
+    def python(self) -> Path:
+        return catalog.pro_python()
+
+    def bench_version(self, ctx: Context) -> str:
+        return "libero-pro-mock" if ctx.backend == "mock" else catalog.bench_version(self.root())
+
+    def worker_cmd(self, ctx: Context) -> list[str]:
+        import sys
+
+        worker = str(Path(__file__).with_name("worker.py"))
+        if ctx.backend == "mock":
+            return [sys.executable, worker]
+        if not self.python().exists():
+            raise SystemExit(f"{self.python()} missing (bench/libero_pro/setup_venv.sh / setup_cf_venv.sh)")
+        return [str(self.python()), worker]
 
     def catalog(self, suite: str | None = None) -> list[dict[str, Any]]:
         from bench.core.catalog import entry
@@ -94,7 +116,7 @@ class PsgBlockAdapter(LiberoProAdapter):
             blk = load_block(b)
             e = entry("psg_block", b, "perturbation", "psg", description=blk.get("title", b),
                       count=len(blk["tasks"]), tasks=list(range(min(10, len(blk["tasks"])))))  # fmt: skip
-            e["missing"] = [] if catalog.pro_root().exists() else ["LIBERO-PRO install"]
+            e["missing"] = [] if self.root().exists() and self.python().exists() else [f"{self.name} install"]
             out.append(e)  # type: ignore[arg-type]
         return out
 
@@ -127,7 +149,7 @@ class PsgBlockAdapter(LiberoProAdapter):
         j = self._job(job, ctx)
         jid = self.job_id(job)
         jdir = ctx.job_dir(jid)
-        root = catalog.pro_root()
+        root = self.root()
         blk = j["block"]
         by_idx = {int(t["index"]): t for t in blk["tasks"]}
         done = {(r["task_id"], r["init_idx"]) for r in read_jsonl(jdir / "episodes.jsonl")}
@@ -168,7 +190,7 @@ class PsgBlockAdapter(LiberoProAdapter):
         meta = {
             "identity": identity, "benchmark": self.name, "bench_version": bv, "bench_run": ctx.run_dir.name,
             "model": ctx.ckpt["ckpt_id"], "block": j["block"]["block"], "tasks": j["task_ids"],
-            "start_states": j["starts"], "pro_root": str(catalog.pro_root()),
+            "start_states": j["starts"], "pro_root": str(self.root()),
             "policy_server": {k: v for k, v in hello.items() if k not in ("inference", "ok")},
             "created": (prev or {}).get("created") or time.strftime("%Y-%m-%dT%H:%M:%S"),
         }  # fmt: skip
@@ -177,6 +199,35 @@ class PsgBlockAdapter(LiberoProAdapter):
             "model": ctx.ckpt["ckpt_id"], "ckpt": ctx.ckpt["path_or_hub"], "seed": j["seed"], "repeat_idx": 0,
             "max_steps": j["max_steps"], "video_cap": _video_cap(j.get("video", "first:1")),
             "env_hw": int(hello["image_hw"][0]), "backend": ctx.backend, "bench_version": bv,
-            "instruction_source": "block", "init_source": "block", "pro_root": str(catalog.pro_root()),
+            "instruction_source": "block", "init_source": "block", "pro_root": str(self.root()),
             "requires_step": bool(hello.get("requires_step")),
         }  # fmt: skip
+
+
+CF_DIR = Path(os.environ.get("LIBERO_CF_DIR", "/data3/woosung/envs/libero_cf"))
+
+
+class PsgBlockCfAdapter(PsgBlockAdapter):
+    """PSG's LIBERO-CF blocks (CF-S, CF-O, CF-OOD) in the LIBERO-CF venv (setup_cf_venv.sh): stop at any of the
+    block's stop predicates, success = its success predicate; `training_condition_met` = did the training task."""
+
+    name = "psg_block_cf"
+    suites = ("CF-S", "CF-O", "CF-OOD")
+
+    def root(self) -> Path:
+        return CF_DIR / "libero_cf_src" / "libero" / "libero"
+
+    def python(self) -> Path:
+        return CF_DIR / "libero_cf" / "bin" / "python"
+
+    def catalog(self, suite: str | None = None) -> list[dict[str, Any]]:
+        from bench.core.catalog import entry
+
+        out = []
+        for b in [suite] if suite else list(self.suites):
+            blk = load_block(b)
+            e = entry(self.name, b, "perturbation", "psg", description=blk.get("title", b),
+                      count=len(blk["tasks"]), tasks=list(range(10)))  # fmt: skip
+            e["missing"] = [] if self.root().exists() and self.python().exists() else [f"{self.name} install"]
+            out.append(e)  # type: ignore[arg-type]
+        return out

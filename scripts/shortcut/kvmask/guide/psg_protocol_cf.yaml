@@ -1,0 +1,8 @@
+description: PSG (arXiv 2611.32206) LIBERO-CF blocks (counterfactual instructions; LIBERO-CF 8280a500 install) - CF-Spatial 15 tasks, CF-Object 10, CF-OOD 15; start states 0-49, seed 7; a rollout stops at any of the block's stop predicates, success = the instructed predicate
+defaults:
+  seed: 7
+  video: first:1
+jobs:
+  - {benchmark: psg_block_cf, suite: CF-S, perturbation: psg}
+  - {benchmark: psg_block_cf, suite: CF-O, perturbation: psg}
+  - {benchmark: psg_block_cf, suite: CF-OOD, perturbation: psg}

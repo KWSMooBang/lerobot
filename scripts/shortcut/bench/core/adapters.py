@@ -33,6 +33,7 @@ ADAPTERS = {
     "libero_plus": "bench.libero_plus.adapter:LiberoPlusAdapter",  # T012
     "libero_pro": "bench.libero_pro.adapter:LiberoProAdapter",  # T013
     "psg_block": "bench.libero_pro.block_adapter:PsgBlockAdapter",  # PSG (arXiv 2611.32206) evaluation blocks
+    "psg_block_cf": "bench.libero_pro.block_adapter:PsgBlockCfAdapter",  # PSG's LIBERO-CF blocks
 }
 
 

@@ -11,6 +11,7 @@ PAPER = {  # PSG (arXiv 2611.32206) Table 1, Succ / Reach (%)
     ("base", "PP-G"): (33.2, 75.8), ("cag", "PP-G"): (26.6, 66.8), ("psg", "PP-G"): (40.8, 87.0),
     ("base", "PP-S"): (45.2, 90.0), ("cag", "PP-S"): (45.8, 90.0), ("psg", "PP-S"): (52.4, 90.0),
 }  # fmt: skip
+PAPER_CF_AVG = {"base": (12.3, 17.7), "cag": (17.9, 24.7), "psg": (18.2, 30.9)}  # Table 3, LIBERO-CF average Succ / Reach
 
 
 def poc(root: Path) -> str:

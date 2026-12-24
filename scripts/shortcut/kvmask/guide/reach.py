@@ -4,9 +4,9 @@ libero_pro worker's records (first_close_object / first_close_body / first_conta
   first_close   : the first step whose gripper command goes from <= 0 to > 0 is "on" the object owning the geom
                   nearest the gripper site (worker: ContactProbe.nearest); hit = that object is the target.
   first_contact : the first object / fixture the gripper touches is the target's entity; for a part target
-                  (`wooden_cabinet_1:middle`) also the first touched body of that entity must name the part.
-                  (PSG skips frame contacts until a part body is touched; here the first contact's bodies are used,
-                  so a frame-then-drawer episode counts as a miss: a conservative approximation.)
+                  (`wooden_cabinet_1:middle`) also the first part body touched (…_top / _middle / _bottom; frame
+                  contacts skipped, as PSG) must be that part. Records without `first_part_body` (before this
+                  field) fall back to the first contact's bodies (conservative).
 
   python reach.py [--root /outputs/.../kvmask/guide/pro] [--runs a,b] [--base base] [--csv out.csv]
 Paired gain / loss vs --base on the same (block, task, start state), exact McNemar p, for Succ and Reach.
@@ -34,8 +34,13 @@ def reached(r: dict[str, Any]) -> bool | None:
         else:  # first_contact
             objs = r.get("first_contact_objects") or ([r["first_contact_object"]] if r.get("first_contact_object") else [])
             objs = [o for o in objs if "table" not in o and "floor" not in o]
-            bodies = [b for b in (r.get("first_contact_bodies") or []) if b.startswith(ent)]
-            hits.append(bool(objs) and objs[0] == ent and (not part or any(part in b.lower() for b in bodies)))
+            if "first_part_body" in r:  # PSG reach-2: the first part body of the entity touched (frame contacts skipped)
+                fp = r["first_part_body"] or ""
+                part_ok = not part or (fp.startswith(ent) and fp.rsplit("_", 1)[-1] == part)
+            else:  # older records: the first contact's bodies only (conservative)
+                bodies = [b for b in (r.get("first_contact_bodies") or []) if b.startswith(ent)]
+                part_ok = not part or any(part in b.lower() for b in bodies)
+            hits.append(bool(objs) and objs[0] == ent and part_ok)
     return any(hits)
 
 
@@ -49,25 +54,31 @@ def load(run: Path) -> dict[tuple, dict[str, Any]]:
     for f in run.glob("jobs/psg-*/episodes.jsonl"):
         for line in f.read_text().splitlines():
             r = json.loads(line)
-            out[(r["block"], r["task_id"], r["init_idx"])] = {"succ": bool(r["success"]), "reach": reached(r)}
+            tc = r.get("training_condition_met")  # LIBERO-CF: the training-time behaviour happened instead
+            out[(r["block"], r["task_id"], r["init_idx"])] = {"succ": bool(r["success"]), "reach": reached(r),
+                                                              "train": None if tc is None else bool(tc)}
     return out
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/outputs/VLA-activation-masking-train/kvmask/guide/pro")
-    ap.add_argument("--prefix", default="psg-", help="run-id prefix of the protocol runs")
+    ap.add_argument("--prefix", default="psg-,psgcf-",
+                    help="run-id prefixes of the protocol runs (psg-<c>: LIBERO/PRO, psgcf-<c>: LIBERO-CF); same <c> merged")
     ap.add_argument("--base", default="base")
     ap.add_argument("--csv", default=None)
     a = ap.parse_args()
-    runs = {p.name[len(a.prefix):]: load(p) for p in sorted((Path(a.root) / "runs").glob(f"{a.prefix}*"))}
+    runs: dict[str, dict] = {}
+    for pre in a.prefix.split(","):
+        for p in sorted((Path(a.root) / "runs").glob(f"{pre}*")):
+            runs.setdefault(p.name[len(pre):], {}).update(load(p))
     base = runs.get(a.base, {})
     rows = []
     for name, ep in runs.items():
         for blk in sorted({k[0] for k in ep}):
             ks = [k for k in ep if k[0] == blk]
             row: dict[str, Any] = {"run": name, "block": blk, "n": len(ks)}
-            for m in ("succ", "reach"):
+            for m in ("succ", "reach", "train"):
                 vals = [ep[k][m] for k in ks if ep[k][m] is not None]
                 row[m] = sum(vals) / len(vals) if vals else None
                 pk = [k for k in ks if k in base and ep[k][m] is not None and base[k][m] is not None]
@@ -78,7 +89,8 @@ def main() -> None:
             rows.append(row)
     for r in rows:
         f = lambda x: "  -  " if x is None else f"{100 * x:5.1f}"  # noqa: E731
-        extra = "".join(f"  {m} +{r[f'{m}_gain']}/-{r[f'{m}_loss']} p={r[f'{m}_p']:.3f}"
+        tr = "" if r.get("train") is None else f"  train {f(r['train'])}"
+        extra = tr + "".join(f"  {m} +{r[f'{m}_gain']}/-{r[f'{m}_loss']} p={r[f'{m}_p']:.3f}"
                         for m in ("succ", "reach") if f"{m}_gain" in r)  # fmt: skip
         print(f"{r['run']:12s} {r['block']:6s} n={r['n']:4d}  succ {f(r['succ'])}  reach {f(r['reach'])}{extra}")
     if a.csv and rows:

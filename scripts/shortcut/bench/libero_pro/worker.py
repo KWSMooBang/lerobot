@@ -58,9 +58,12 @@ def run_episode(
     log: dict[str, list] = {k: [] for k in ("eef_pos", "gripper_qpos", "action", "goal_pro", "goal_orig")}
     grasped: list[str] = []
     contacts: list[str] = []
+    pred = entry.get("predicate")  # LIBERO-CF blocks: stop at any of stop_any, success = its success predicate
+    stop_met: str | None = None
     prev_cmd = -1.0  # the gripper starts open
     first_close: tuple | None = None  # (t, object, body): PSG reach-2 first close
     first_contact_bodies: tuple | None = None  # (t, bodies)
+    first_part_body: str | None = None  # first touched body that is a part (…_top / _middle / _bottom): PSG reach-2 parts
 
     def frame(t: int) -> None:
         if video:
@@ -80,6 +83,11 @@ def run_episode(
         a = queue.popleft()
         tic = time.perf_counter()
         obs, pro, orig = env.step(a)
+        if pred:
+            hits = env.eval_predicates(pred["stop_any"])
+            pro = bool(env.eval_predicates([pred["success"]])[0])
+            if any(hits) and stop_met is None:
+                stop_met = pred["stop_any"][hits.index(True)]
         t_env += time.perf_counter() - tic
         t += 1
         if pro and t_new is None:
@@ -91,8 +99,12 @@ def run_episode(
         if probe is not None:
             if first_close is None and float(a[6]) > 0 >= prev_cmd:
                 first_close = (t, *probe.nearest())
-            if first_contact_bodies is None and touched:
-                first_contact_bodies = (t, probe.touched_bodies())
+            if touched and (first_contact_bodies is None or first_part_body is None):
+                bodies = probe.touched_bodies()
+                if first_contact_bodies is None:
+                    first_contact_bodies = (t, bodies)
+                if first_part_body is None:
+                    first_part_body = next((b for b in bodies if b.rsplit("_", 1)[-1] in ("top", "middle", "bottom")), None)
         prev_cmd = float(a[6])
         contacts.append("|".join(touched))
         grasped.append("|".join(grasp))
@@ -103,7 +115,7 @@ def run_episode(
         log["goal_orig"].append(bool(orig))
         if t % (sim.CONTROL_HZ // sim.VIDEO_FPS) == 0:
             frame(t)
-        if pro and not dual:
+        if (stop_met if pred else pro) and not dual:
             break
     client.end(eid)
     if video:  # hold the last frame ~1 s with the verdict
@@ -127,11 +139,15 @@ def run_episode(
         "t_orig": (t_orig if dual else t_new),
         "t_new": t_new if dual else None,
         "orig_goal_missing_objects": missing,
+        **({"stop_predicate": stop_met,
+            "training_condition_met": bool(env.eval_predicates([entry["training_condition"]])[0])
+            if entry.get("training_condition") else None} if pred else {}),
         "first_grasp_object": first_grasp,
         "first_grasp_t": first_grasp_t,
         "first_contact_object": next((c.split("|")[0] for c in contacts if c), None),
         "first_contact_objects": next((c.split("|") for c in contacts if c), None),
         "first_contact_bodies": first_contact_bodies[1] if first_contact_bodies else None,
+        "first_part_body": first_part_body,
         "first_close_t": first_close[0] if first_close else None,
         "first_close_object": first_close[1] if first_close else None,
         "first_close_body": first_close[2] if first_close else None,

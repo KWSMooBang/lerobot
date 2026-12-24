@@ -223,6 +223,11 @@ class ProEnv:
     def contacts(self) -> tuple[list[str], list[str]]:
         return self.probe()
 
+    def eval_predicates(self, preds: list[str]) -> list[bool]:
+        """BDDL-style predicates "on a b" / "in a b_contain_region" on the current state (LIBERO _eval_predicate)."""
+        e = self.env.env
+        return [bool(e._eval_predicate(p.split())) for p in preds]
+
     def close(self) -> None:
         self.env.close()
 
