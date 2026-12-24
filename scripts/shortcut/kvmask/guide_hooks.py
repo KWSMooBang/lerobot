@@ -33,6 +33,10 @@ PSG's direct cut reads "every prompt token from <bos> to the closing newline" = 
 full sample with the prompt masked out (token mask all zero), same noise, then a = a_u + ω (a_c − a_u) on all dims.
 Works for π0.5 and π0 (lerobot PI0Policy: same PaliGemma + Gemma expert; π0's suffix starts with a state token,
 which the mass leaves out: only the last chunk_size rows are read).
+Controls: top-level "vscale": s scales v's motion dims by s (one pass; with "steps"); a term "rand": k picks k
+uniformly random cells (seeded generator, "seed") instead of thresh. A thresh / cum / topk term with "measure": "read"
+scores a cell by ‖Σ_{j∈cell} a_j v_j‖ (per head and action row, before o_proj; VLA-MI phase40: rank 0.80 vs eattn 0.78,
+top-1 0.80 vs 0.64) instead of mass × mean ‖v‖.
 Top-level "keep_only": [{"region": r, "layers": [...]}, ...] (no terms): one plain pass per denoising step (all steps,
 or "steps") in which the action expert reads ONLY those prefix KV cells; every other prefix column of every layer is
 masked (e.g. wrist L12-15 only: {"keep_only": [{"region": "cam2", "layers": [12, 13, 14, 15]}]}).
@@ -126,6 +130,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     cag = spec.get("cag")
     regions = (*REGIONS, *EXTRA_REGIONS)
     for t in terms:
+        if "rand" in t:
+            t.setdefault("thresh", None)
         for k in ("cum", "topk"):  # model-agnostic selectors (θ does not transfer across models): same machinery
             if k in t:
                 assert "thresh" not in t, f"a term has one of thresh / cum / topk: {t}"
@@ -138,6 +144,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             assert c["rows"] in regions and c["cols"] in regions, c
         t.setdefault("thresh_regions", ["cam1", "cam2", "instr", "textrest"])
     steps = set(spec["steps"]) if "steps" in spec else None
+    vscale = float(spec["vscale"]) if "vscale" in spec else None  # control: plain velocity scaling
     keep_only = spec.get("keep_only")  # [{"region", "layers"}]: no guidance, the expert sees only these KV cells
     for c in keep_only or []:
         assert c["region"] in regions and all(0 <= L < N_LAYERS for L in c["layers"]), c
@@ -210,7 +217,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         keys = keys.repeat_interleave(q.shape[1] // keys.shape[1], 1)
         logits = (q.float() @ keys.transpose(-1, -2)) * attn.scaling + kwargs["attention_mask"].float()
         # last chunk_size rows = action tokens (π0.5: the whole suffix; π0: drops the leading state token)
-        return logits.softmax(-1)[..., -model.config.chunk_size :, : st["P"]].mean((1, 2))
+        probs = logits.softmax(-1)[..., -model.config.chunk_size :, : st["P"]]  # (B, H, rows, P)
+        if st.get("need_probs"):
+            st["probs"][L] = probs
+        return probs.mean((1, 2))
 
     def pre_hook(L: int) -> Any:
         def hook(m: Any, args: tuple, kwargs: dict) -> Any:
@@ -242,16 +252,30 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         regs = t["thresh_regions"]
         E = []  # (B, L, R)
         for L in range(N_LAYERS):
-            vnorm = past_key_values.layers[L].values.float().norm(dim=-1).mean(1)  # (B, P)
+            vals = past_key_values.layers[L].values.float()  # (B, Hkv, P, D)
             row = []
-            for r in regs:
-                col = st["reg"][r].float()
-                n = col.sum(-1).clamp(min=1)
-                row.append((st["mass"][L] * col).sum(-1) * (vnorm * col).sum(-1) / n)
+            if t.get("measure") == "read":  # ‖Σ_{j∈R} a_j v_j‖ per head and action row (before o_proj), mean
+                pr = st["probs"][L].float()  # (B, H, S, P)
+                vv = vals.repeat_interleave(pr.shape[1] // vals.shape[1], 1)  # (B, H, P, D)
+                for r in regs:
+                    col = st["reg"][r].float()[:, None, None, :]
+                    row.append(((pr * col) @ vv).norm(dim=-1).mean((1, 2)))
+            else:  # eattn: mass × mean ‖v‖
+                vnorm = vals.norm(dim=-1).mean(1)  # (B, P)
+                for r in regs:
+                    col = st["reg"][r].float()
+                    n = col.sum(-1).clamp(min=1)
+                    row.append((st["mass"][L] * col).sum(-1) * (vnorm * col).sum(-1) / n)
             E.append(torch.stack(row, -1))
         E = torch.stack(E, 1)
         share = E / E.sum((1, 2), keepdim=True).clamp(min=1e-12)
-        if t.get("_sel") == "topk":  # the k largest cells
+        if "rand" in t:  # control: `rand` uniformly random cells (same machinery, influence ignored)
+            if "gen" not in st:
+                st["gen"] = torch.Generator(device=share.device).manual_seed(int(t.get("seed", 0)))
+            flat = share.flatten(1)
+            idx = torch.rand(flat.shape, generator=st["gen"], device=flat.device).argsort(1)[:, : int(t["rand"])]
+            sel = torch.zeros_like(flat, dtype=torch.bool).scatter_(1, idx, True).view_as(share)
+        elif t.get("_sel") == "topk":  # the k largest cells
             flat = share.flatten(1)
             sel = torch.zeros_like(flat, dtype=torch.bool).scatter_(1, flat.topk(int(t["topk"]), 1).indices, True)
             sel = sel.view_as(share)
@@ -309,6 +333,12 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             st.pop("cols", None)
             stats["keep_only_steps"] += 1
             return v
+        if vscale is not None and (steps is None or k in steps):  # control: v × s on the motion dims, one pass
+            st["k"] += 1
+            v = call(past_key_values).clone()
+            v[..., :dims] = v[..., :dims] * vscale
+            stats["vscale_steps"] += 1
+            return v
         active = [(ti, t) for ti, t in enumerate(terms) if term_on(t, k)]
         st["k"] += 1
         if not active:
@@ -316,7 +346,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             return call(past_key_values)
         st["cache"] = past_key_values
         st["mode"] = "record" if any("thresh" in t for _, t in active) else None
-        st["mass"] = {}
+        st["mass"], st["probs"] = {}, {}
+        st["need_probs"] = any(t.get("measure") == "read" for _, t in active)
         v = call(past_key_values)
         out = v.clone()
         for ti, t in active:
