@@ -29,7 +29,9 @@ from PIL import Image
 
 ROOT = Path("/data0/woosung/vlabench_pi05")
 CKPTS = {"primitive": ROOT / "torch"}
-NORM = ROOT / "ckpt/assets/vlabench/vlabench_ft_primitive/norm_stats.json"
+NORM = next((p for p in (ROOT / "ckpt/assets/vlabench/vlabench_ft_primitive/norm_stats.json",
+                         ROOT / "torch/assets/vlabench/vlabench_ft_primitive/norm_stats.json") if p.exists()),
+            ROOT / "torch/assets/vlabench/vlabench_ft_primitive/norm_stats.json")  # the JAX ckpt dir may be gone
 CHUNK = 10
 REPLAN = 5
 ACTION_DIM = 7
@@ -138,6 +140,13 @@ class VLABenchPi05:
         self.stats = norm_stats()
         self.tokenizer = load_tokenizer()
         self.device = device
+        import os
+
+        if spec := os.environ.get("SC_GUIDE"):  # KV-masking guidance (kvmask/guide_hooks.py; same spec as LIBERO)
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kvmask"))
+            import guide_hooks
+
+            self.meta.update(guide_hooks.guide_from_env(self.policy, spec))
 
     def batch(self, images: tuple[np.ndarray, np.ndarray, np.ndarray], text: str | list[str]) -> dict[str, torch.Tensor]:
         """images = (image, second_image, wrist) as eval.py names them (cameras 2, 0, 3)."""

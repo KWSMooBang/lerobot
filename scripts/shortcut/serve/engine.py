@@ -13,6 +13,7 @@ exec modes (recorded by clients in run identities; T004 rule: never pair across 
 from __future__ import annotations
 
 import inspect
+import os
 import sys
 import time
 from collections import deque
@@ -157,6 +158,12 @@ def load_any(ckpt: str, adapter: str | None, suite: str, n_action_steps: int, de
     env_cfg = LiberoEnvConfig(task=suite)
     policy = make_policy(cfg=cfg, env_cfg=env_cfg, pretrained_path=ckpt)
     policy.eval()
+    guide_meta: dict[str, Any] = {}
+    if spec := os.environ.get("SC_GUIDE"):  # model-agnostic KV-masking guidance (kvmask/guide_any)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kvmask"))
+        from guide_any import guide_any_from_env
+
+        guide_meta = guide_any_from_env(policy, spec)
     pre, post = make_pre_post_processors(
         policy_cfg=cfg, pretrained_path=ckpt, preprocessor_overrides={"device_processor": {"device": device}}
     )
@@ -171,6 +178,7 @@ def load_any(ckpt: str, adapter: str | None, suite: str, n_action_steps: int, de
         "env_observation_hw": [env_cfg.observation_height, env_cfg.observation_width],
         "control_mode": env_cfg.control_mode,
         "libero_adapter": None,
+        **guide_meta,
     }
     return Loaded(policy, pre, post, env_post, meta, cfg.type)
 
