@@ -40,6 +40,10 @@ top-1 0.80 vs 0.64) instead of mass × mean ‖v‖.
 Top-level "keep_only": [{"region": r, "layers": [...]}, ...] (no terms): one plain pass per denoising step (all steps,
 or "steps") in which the action expert reads ONLY those prefix KV cells; every other prefix column of every layer is
 masked (e.g. wrist L12-15 only: {"keep_only": [{"region": "cam2", "layers": [12, 13, 14, 15]}]}).
+With "terms" as well, that keep-only pass is the base velocity v and every term's pass keeps the same mask (plus
+its own "mask" cells) and reads its alt prefix KV if it has "prefix": ṽ = v + Σ w (v − v_i), e.g. wrist-only base,
+term = wrist rows blocked from cam1 / text in the VLM: {"keep_only": [cam2 all], "terms": [{"prefix": [{"rows":
+"cam2", "cols": "cam1"}, {"rows": "cam2", "cols": "text"}], "w": 2}]}.
 SC_GUIDE_LOG=<path>: call counts and, for thresh terms, how often each (region, layer) cell was masked.
 """
 
@@ -327,13 +331,30 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             st["k"] += 1
             kept = fixed_cols({"mask": keep_only})
             allc = st["reg"]["all"]
-            st["cols"] = {L: allc & ~kept[L] if L in kept else allc for L in range(N_LAYERS)}
+            ko_cols = {L: allc & ~kept[L] if L in kept else allc for L in range(N_LAYERS)}
+            st["cols"] = ko_cols
             st["mode"] = "mask"
             v = call(past_key_values)
+            stats["keep_only_steps"] += 1
+            ko_terms = [(ti, t) for ti, t in enumerate(terms) if term_on(t, k)]
+            if not ko_terms:
+                st["mode"] = None
+                st.pop("cols", None)
+                return v
+            # keep-only base + guidance: each term's pass keeps the same keep-only mask (plus its own "mask" cells)
+            # and reads its alt prefix KV if it has "prefix" (e.g. wrist rows blocked from cam1 / text in the VLM)
+            out = v.clone()
+            for ti, t in ko_terms:
+                extra = fixed_cols(t) if "mask" in t else {}
+                st["cols"] = {L: ko_cols[L] | extra[L] if L in extra else ko_cols[L] for L in range(N_LAYERS)}
+                vi = call(alt_cache(ti, t) if "prefix" in t else past_key_values)
+                out[..., :dims] = out[..., :dims] + t["w"] * (v[..., :dims] - vi[..., :dims])
+                stats["guided_terms"] += 1
+                stats["dv_norm"] += float((v[..., :dims] - vi[..., :dims]).norm(dim=-1).mean())
             st["mode"] = None
             st.pop("cols", None)
-            stats["keep_only_steps"] += 1
-            return v
+            stats["guided_steps"] += 1
+            return out
         if vscale is not None and (steps is None or k in steps):  # control: v × s on the motion dims, one pass
             st["k"] += 1
             v = call(past_key_values).clone()
