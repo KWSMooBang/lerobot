@@ -552,6 +552,17 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - closed-loop (30 follow 쌍 × 10 episode, 기준선 B 0.96; closed/patch/r1): vl 전부 · 16층 지시문 단어 · step 3 만 모두 B 0.90–0.97 (A 0), step 0–1 만 B 0 · A 0.97, vl 텍스트 영역 B 0.55–0.60, vl 이미지 영역 B 0.00–0.04 (A 0.63–0.91). → open-loop 결론이 closed-loop 에서도 그대로.
 **판단**: keep (open-loop) — 지시문 정보의 이동은 LLM 이 아니라 그 뒤 vl self-attention 에서 일어나고, DiT 는 지시문 단어를 직접 읽는 길이 주, 이미지 토큰으로 옮겨진 정보가 보조. denoising 은 마지막 step 결정. next: closed-loop 기준선 · 영역 patch.
 
+## T102 circuit tracing 40단계: KV 칸 영향력 추정치 검증 · 영향력 칸은 지시문-물체 바인딩을 담지 않음 · th05_p2 는 방향을 바꾸지 않음 (open-loop, 공식 pi05_libero, VGI-104 GPU 5, 2026-12-24)
+
+- 요청: masking 세션 "5번 분석" (사람 승인 "5번 gpu에서 진행하자"). LIBERO-PRO Object position pos-base 250 ep 를 action replay (eef 차이 0) → 5,888 호출 + 깨끗한 LIBERO-Object 50 ep (718 호출).
+- (a) 72 칸 (18층 × agentview · 손목 · 지시문 · 나머지 텍스트) × denoising step 0–9, 진짜 효과 = 그 칸만 가렸을 때 Δv / 최종 chunk 변화. 6,606 frame. Spearman (step 단위 중앙값): atp (1차 knockout 추정) 0.954 · gxa 0.830 · read 0.797 · eattn (th05 기준) 0.782 · mass 0.715 · vnorm 0.009; top-1 일치 read 0.80 · oproj 0.66 · eattn 0.64 · atp 0.63; top-5 recall atp 0.85 · eattn 0.38. 궤적 (steps 5–9) atp 0.976 · eattn 0.798.
+- 진짜 top-1 칸은 손목 L14 (clean · succ 87–89%, fail_other 68%). eattn 은 손목 L14 점유율을 절반 (0.10 vs 0.195), 손목 L15 · L17 · textrest L0 를 2–6 배로 봄. th05 칸의 효과 몫 23–28% (같은 개수 진짜 상위 31–39%), atp 점유율 5% 기준이면 30–36%.
+- (b) 바인딩 probe (같은 이미지에 장면의 다른 물체 지시문, 14,556 표본, layout 단위 CV): 지시문 물체 위치는 agentview L6–15 에서만 약하게 읽힘 (0.33, 우연 0.175), 손목 0.22–0.25, 실패 장면에서도 같음. 지시문은 손목 토큰 값의 25–36% 를 바꾸지만 물체 위치에 모이지 않음 (≤ 0.22). 다른 지시문을 주면 action 이 그 물체로 가는 비율 0.17–0.23 (우연). 단순 위치 probe 는 layout 교란 (목표 xy = layout) 이라 보조.
+- guidance: fail_other 에서 원래 · th05_p2 action 모두 lure 쪽 (0.95 · 0.93), 더한 이동의 (목표 − lure) 성분 −0.12; 전체적으로 방향 같고 (0.995) 길이 1.07 배. masking closed-loop: th05_p2 +53 성공 중 43 이 fail_target → succ, fail_other 63 → 55.
+- 결과: /outputs/VLA-MI/circuit_tracing/phase40_influence/README.md. 스크립트 circuit/phase40_{replay,influence,analyze,probe,binding}.py.
+
+**판단**: keep — th05 기준 (mass × ‖v‖) 은 칸 순위를 중간만 따라가고 atp 가 가장 정확 (칸 선택 기준 후보). 이야기 3 ("영향력 칸에 올바른 목표 위치가 있는데 prior 에 끌림") 은 지지되지 않음: 영향력 칸 (손목 L12–15) 에는 지시문-물체 바인딩이 거의 없고 정책도 다른 지시문을 거의 따르지 않음. th05_p2 는 물체 선택이 아니라 잡은 뒤 수행을 고침. 다음: masking 세션이 atp 기준 threshold closed-loop 비교; 바인딩을 비선형 (attention probe) 으로 확인.
+
 ## T101 circuit tracing 39단계: LIBERO-Object shortcut 은 손목 view 의 layout 에서 옴 (주입 실험, open-loop, 공식 pi05_libero, VGI-104 GPU 1, 2026-12-23)
 
 - 사람 설계: 깨끗한 B 과제 D (layout b + 지시문 b) 에, 같은 자세로 렌더한 layout a 의 카메라를 영역 residual 로 주입. source A (layout a + 지시문 a) · B (agentview 만 layout a, 지시문 b) · C (손목만 layout a, 지시문 b), 기준 T = layout a 두 카메라 + 지시문 b. 층 창 s–e (그 뒤 D 로 되돌림), 다른 카메라 K/V 고정 (pin) 변형. shortcut 11쌍 · follow 10쌍 × 20 frame. 검사: 0층부터 끝까지 주입 = 입력 통째 (차이 ≤ 0.002).
