@@ -6,6 +6,7 @@ import argparse
 import csv
 from pathlib import Path
 
+CSV = "reach_psg.csv"  # --csv: e.g. reach_psg_heldout.csv (reach.py --starts 5-49)
 PAPER = {  # PSG (arXiv 2611.32206) Table 1, Succ / Reach (%)
     ("base", "PP-O"): (16.6, 22.0), ("cag", "PP-O"): (16.4, 26.6), ("psg", "PP-O"): (40.8, 52.6),
     ("base", "PP-G"): (33.2, 75.8), ("cag", "PP-G"): (26.6, 66.8), ("psg", "PP-G"): (40.8, 87.0),
@@ -44,7 +45,7 @@ def poc(root: Path) -> str:
 
 
 def psg(root: Path) -> str:
-    rows = list(csv.DictReader(open(root / "reach_psg.csv")))
+    rows = list(csv.DictReader(open(root / CSV)))
     out = ["| 방법 | 블록 | n | Succ % | Reach % | 논문 Succ / Reach | Succ +/− vs base (p) |", "|---|---|---|---|---|---|---|"]
     for r in sorted(rows, key=lambda r: (r["block"], r["run"])):
         pp = PAPER.get((r["run"], r["block"]))
@@ -58,7 +59,7 @@ def psg(root: Path) -> str:
 def _cells(root: Path) -> dict:
     """(run, block) -> (succ %, reach % or None, n) from reach_psg.csv."""
     out = {}
-    for r in csv.DictReader(open(root / "reach_psg.csv")):
+    for r in csv.DictReader(open(root / CSV)):
         out[(r["run"], r["block"])] = (100 * float(r["succ"]), 100 * float(r["reach"]) if r["reach"] else None, int(r["n"]))
     return out
 
@@ -114,7 +115,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/outputs/VLA-activation-masking-train/kvmask/guide/pro")
     ap.add_argument("which", nargs="?", default="both", choices=("poc", "psg", "t1", "t3", "both"))
+    ap.add_argument("--csv", default=CSV, help="reach.py --csv output under --root (held-out: reach_psg_heldout.csv)")
     a = ap.parse_args()
+    CSV = a.csv
     root = Path(a.root)
     if a.which in ("poc", "both"):
         print(poc(root) + "\n")

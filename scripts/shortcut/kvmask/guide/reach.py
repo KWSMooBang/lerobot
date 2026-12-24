@@ -8,7 +8,7 @@ libero_pro worker's records (first_close_object / first_close_body / first_conta
                   contacts skipped, as PSG) must be that part. Records without `first_part_body` (before this
                   field) fall back to the first contact's bodies (conservative).
 
-  python reach.py [--root /outputs/.../kvmask/guide/pro] [--runs a,b] [--base base] [--csv out.csv]
+  python reach.py [--root /outputs/.../kvmask/guide/pro] [--base base] [--csv out.csv] [--starts 5-49]
 Paired gain / loss vs --base on the same (block, task, start state), exact McNemar p, for Succ and Reach.
 """
 
@@ -67,11 +67,20 @@ def main() -> None:
                     help="run-id prefixes of the protocol runs (psg-<c>: LIBERO/PRO, psgcf-<c>: LIBERO-CF, psgpl-<c>: LIBERO-Plus Layout); same <c> merged")
     ap.add_argument("--base", default="base")
     ap.add_argument("--csv", default=None)
+    ap.add_argument("--starts", default=None,
+                    help="only these start states, e.g. 5-49 (held-out from a PoC selected on init 0-4); blocks without any are dropped")
     a = ap.parse_args()
+    keep = None
+    if a.starts:
+        keep = set()
+        for part in a.starts.split(","):
+            lo, _, hi = part.partition("-")
+            keep.update(range(int(lo), int(hi or lo) + 1))
     runs: dict[str, dict] = {}
     for pre in a.prefix.split(","):
         for p in sorted((Path(a.root) / "runs").glob(f"{pre}*")):
-            runs.setdefault(p.name[len(pre):], {}).update(load(p))
+            runs.setdefault(p.name[len(pre):], {}).update(
+                {k: v for k, v in load(p).items() if keep is None or k[2] in keep})
     base = runs.get(a.base, {})
     rows = []
     for name, ep in runs.items():
