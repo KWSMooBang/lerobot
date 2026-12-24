@@ -231,3 +231,69 @@ class PsgBlockCfAdapter(PsgBlockAdapter):
             e["missing"] = [] if self.root().exists() and self.python().exists() else [f"{self.name} install"]
             out.append(e)  # type: ignore[arg-type]
         return out
+
+
+PLUS_ROOT = Path(os.environ.get("SC_LIBERO_PLUS_ROOT", "/data3/woosung/envs/libero_plus"))
+PLUS_SHA = "4976dc3"
+
+
+class PsgBlockPlusAdapter(PsgBlockAdapter):
+    """PSG's LIBERO-Plus Layout block (PL: 1,525 layout variants of the 40 LIBERO tasks, start state 0) on the
+    LIBERO-Plus install at $SC_LIBERO_PLUS_ROOT, run by the LIBERO-PRO venv's python through plus_worker.py (the
+    fork + its extra deps bootstrapped in front of the PRO venv's libero). Instruction = the base task's language,
+    step limit = the task's base suite's (220 / 280 / 300 / 520), stop = the bddl goal, as the block defines.
+
+    Battery job: {benchmark: psg_block_plus, suite: PL, perturbation: psg[, tasks: 0-99]}"""
+
+    name = "psg_block_plus"
+    suites = ("PL",)
+
+    def root(self) -> Path:
+        return PLUS_ROOT / "LIBERO-plus" / "libero" / "libero"
+
+    def python(self) -> Path:
+        return catalog.pro_python()
+
+    def bench_version(self, ctx: Context) -> str:
+        if ctx.backend == "mock":
+            return "libero-plus-mock"
+        from bench.render_fix import fix_tag
+
+        tag = fix_tag(self.root() / "assets")
+        return f"libero-plus-{PLUS_SHA}" + ("" if tag == "raw" else f"/{tag}")
+
+    def worker_cmd(self, ctx: Context) -> list[str]:
+        cmd = super().worker_cmd(ctx)
+        if ctx.backend == "mock":
+            return cmd
+        return [cmd[0], str(Path(__file__).with_name("plus_worker.py"))]
+
+    def catalog(self, suite: str | None = None) -> list[dict[str, Any]]:
+        from bench.core.catalog import entry
+
+        blk = load_block("PL")
+        e = entry(self.name, "PL", "perturbation", "psg", description=blk.get("title", "PL"),
+                  count=len(blk["tasks"]), tasks=list(range(10)))  # fmt: skip
+        e["missing"] = [] if self.root().exists() and self.python().exists() else [f"{self.name} install"]
+        return [e]  # type: ignore[list-item]
+
+    def _job(self, job: dict[str, Any], ctx: Context) -> dict[str, Any]:
+        blk = load_block(job["suite"])
+        if blk["rollout"].get("max_steps") is None:  # per task (base suite's limit)
+            job = {**job, "max_steps": job.get("max_steps") or max(int(t["max_steps"]) for t in blk["tasks"])}
+        return super()._job(job, ctx)
+
+    def plan(self, job: dict[str, Any], ctx: Context) -> JobPlan:
+        p = super().plan(job, ctx)
+        by_idx = {int(t["index"]): t for t in p.info["job"]["block"]["tasks"]}
+        forced = job.get("max_steps")
+        for u in p.units:
+            t = by_idx[u["task_id"]]
+            u["max_steps"] = int(forced or t["max_steps"])
+            u["suite"] = u["entry"]["suite"] = t["base_suite"]
+            u["entry"]["dimension"] = "layout"
+            u["entry"]["family"] = t.get("family")
+            u["entry"]["moves_target"] = t.get("moves_target")
+            u["est_steps"] = u["n_pending"] * (0.8 * u["max_steps"] + 10)
+        p.est_steps = sum(u["est_steps"] for u in p.units)
+        return p

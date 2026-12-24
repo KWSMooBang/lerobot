@@ -1,0 +1,6 @@
+description: PSG (arXiv 2611.32206) LIBERO-Plus Layout block (PL) - 1,525 layout variants (add / level / moved_level) of the 40 LIBERO tasks, start state 0, seed 7, per-task step limit of the base suite, stop = bddl goal; LIBERO-Plus 4976dc3 install at $SC_LIBERO_PLUS_ROOT run by the LIBERO-PRO venv (plus_worker.py)
+defaults:
+  seed: 7
+  video: first:1
+jobs:
+  - {benchmark: psg_block_plus, suite: PL, perturbation: psg}

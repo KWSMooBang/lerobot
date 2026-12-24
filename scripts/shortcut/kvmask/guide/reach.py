@@ -63,8 +63,8 @@ def load(run: Path) -> dict[tuple, dict[str, Any]]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/outputs/VLA-activation-masking-train/kvmask/guide/pro")
-    ap.add_argument("--prefix", default="psg-,psgcf-",
-                    help="run-id prefixes of the protocol runs (psg-<c>: LIBERO/PRO, psgcf-<c>: LIBERO-CF); same <c> merged")
+    ap.add_argument("--prefix", default="psg-,psgcf-,psgpl-",
+                    help="run-id prefixes of the protocol runs (psg-<c>: LIBERO/PRO, psgcf-<c>: LIBERO-CF, psgpl-<c>: LIBERO-Plus Layout); same <c> merged")
     ap.add_argument("--base", default="base")
     ap.add_argument("--csv", default=None)
     a = ap.parse_args()
