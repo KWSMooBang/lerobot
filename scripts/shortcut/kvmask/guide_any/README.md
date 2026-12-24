@@ -21,3 +21,12 @@ GR00T 24, SmolVLA 128, MolmoAct2 108; on the smoke observation no GR00T / SmolVL
   regions disjoint, masking reaches attention, selection picks cells). All four PASS (2026-12-24).
 - Not yet: CAG / PSG prefix terms for non-π0.5 models; sc-bench routing of `groot:libero` / `molmoact2:libero`
   (loaders in `other_models/loaders.py`, copied from the VLA-MI session); CALVIN / VLABench through sc-bench.
+
+## π0 (lerobot/pi0_libero)
+
+π0 / π0.5 stay on `kvmask/guide_hooks.py` (same PaliGemma + Gemma expert, 18 × 4 = 72 cells; CAG / PSG terms work).
+π0 reaches it through `common.load_policy` (`--ckpt lerobot/pi0_libero`, SC_GUIDE as for π0.5). Its suffix starts
+with a state token, which the mass leaves out. π0's influence is flatter than π0.5's (top cell ≈ 4 % vs ≈ 9–30 %),
+so θ 0.05 selects nothing there: use `"cum": 0.2` (≈ π0.5 th05: 3.0 cells/step, Jaccard 0.71 with th05 on the
+VLA-MI phase40 states) or `"topk": 3` (Jaccard 0.77). Check: `kvmask/guide/smoke_pi.py --ckpt lerobot/pi0_libero`
+(PASS: cum 0.2 → 6.4 cells/step on a synthetic frame; π0.5 openpi:pi05_libero with thresh 0.05 still picks wrist L14/15/17).
