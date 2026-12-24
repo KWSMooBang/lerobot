@@ -10,7 +10,8 @@ textrest) or, with "thresh": θ, the (region × layer) cells whose influence sha
 influence E = action-token attention mass on the region (mean over heads and action rows) × mean ‖v‖ of its keys'
 values (the E_attn estimator of stage 0-c, top-cell agreement with the true knockout effect 0.86), share = E / Σ E over
 `thresh_regions` × all 18 layers; "cum": X instead picks the largest cells until their shares sum to ≥ X, "topk": k
-the k largest (model-agnostic: π0's influence is flatter than π0.5's, top cell ≈ 4 % vs ≈ 15–30 %); with "below": true the cells whose share is < θ instead (inverse threshold: every
+the k largest; "keep": true masks everything BUT the chosen cells (keep-only pass: w −1 = replace v by the velocity
+computed from the chosen cells alone, w −2 = extrapolate past it) (model-agnostic: π0's influence is flatter than π0.5's, top cell ≈ 4 % vs ≈ 15–30 %); with "below": true the cells whose share is < θ instead (inverse threshold: every
 low-influence cell masked at once, so v − v_i is their joint contribution). The mass is computed from the unmasked pass's own q / k (eager, extra matmul).
 
 SC_GUIDE='<json>' (attached by common.load_policy):
@@ -246,6 +247,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             for ri, r in enumerate(regs):
                 c = c | (sel[:, L, ri][:, None] & st["reg"][r])
                 stats[f"sel_{r}_L{L}"] += float(sel[:, L, ri].float().sum())
+            if t.get("keep"):  # keep-only: mask every other prefix column at this layer (all of it if none chosen)
+                c = st["reg"]["all"] & ~c
             if bool(c.any()):
                 out[L] = c
         stats["thresh_samples"] += sel.shape[0]
