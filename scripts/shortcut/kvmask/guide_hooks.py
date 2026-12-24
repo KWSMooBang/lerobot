@@ -292,6 +292,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             for ri, r in enumerate(regs):
                 c = c | (sel[:, L, ri][:, None] & st["reg"][r])
                 stats[f"sel_{r}_L{L}"] += float(sel[:, L, ri].float().sum())
+                stats[f"share_{r}_L{L}"] += float(share[:, L, ri].sum())  # / thresh_samples = mean share
             if t.get("keep"):  # keep-only: mask every other prefix column at this layer (all of it if none chosen)
                 c = st["reg"]["all"] & ~c
             if bool(c.any()):
