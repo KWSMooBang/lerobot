@@ -33,6 +33,9 @@ PSG's direct cut reads "every prompt token from <bos> to the closing newline" = 
 full sample with the prompt masked out (token mask all zero), same noise, then a = a_u + ω (a_c − a_u) on all dims.
 Works for π0.5 and π0 (lerobot PI0Policy: same PaliGemma + Gemma expert; π0's suffix starts with a state token,
 which the mass leaves out: only the last chunk_size rows are read).
+Top-level "keep_only": [{"region": r, "layers": [...]}, ...] (no terms): one plain pass per denoising step (all steps,
+or "steps") in which the action expert reads ONLY those prefix KV cells; every other prefix column of every layer is
+masked (e.g. wrist L12-15 only: {"keep_only": [{"region": "cam2", "layers": [12, 13, 14, 15]}]}).
 SC_GUIDE_LOG=<path>: call counts and, for thresh terms, how often each (region, layer) cell was masked.
 """
 
@@ -135,6 +138,9 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             assert c["rows"] in regions and c["cols"] in regions, c
         t.setdefault("thresh_regions", ["cam1", "cam2", "instr", "textrest"])
     steps = set(spec["steps"]) if "steps" in spec else None
+    keep_only = spec.get("keep_only")  # [{"region", "layers"}]: no guidance, the expert sees only these KV cells
+    for c in keep_only or []:
+        assert c["region"] in regions and all(0 <= L < N_LAYERS for L in c["layers"]), c
     dims = int(spec.get("dims", 6))
     st: dict[str, Any] = {"k": 0, "mode": None, "off": False}
     stats: dict[str, float] = defaultdict(float)
@@ -292,6 +298,17 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             return orig_denoise(*aa, **kw)
 
         k = st["k"]
+        if keep_only is not None and (steps is None or k in steps):  # single pass, expert reads only these cells
+            st["k"] += 1
+            kept = fixed_cols({"mask": keep_only})
+            allc = st["reg"]["all"]
+            st["cols"] = {L: allc & ~kept[L] if L in kept else allc for L in range(N_LAYERS)}
+            st["mode"] = "mask"
+            v = call(past_key_values)
+            st["mode"] = None
+            st.pop("cols", None)
+            stats["keep_only_steps"] += 1
+            return v
         active = [(ti, t) for ti, t in enumerate(terms) if term_on(t, k)]
         st["k"] += 1
         if not active:
