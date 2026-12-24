@@ -300,7 +300,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--batch", type=int, default=1, help="1 = exec_mode single; N = batched-N across clients")
     ap.add_argument("--batch-wait-ms", type=float, default=100.0)
     ap.add_argument(
-        "--suite", default="libero_goal", help="LiberoEnv config used to build features (same per suite)"
+        "--suite", default=os.environ.get("SC_SERVE_SUITE", "libero_goal"), help="LiberoEnv config used to build features (same per suite)"
     )
     ap.add_argument("--image-map", default=None, help="image=<policy key>,image2=<policy key>")
     ap.add_argument("--backend", choices=("libero", "mock"), default="libero")

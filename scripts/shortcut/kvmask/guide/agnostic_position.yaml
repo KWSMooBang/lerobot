@@ -1,0 +1,24 @@
+description: LIBERO-PRO object relocation (position) for model-agnostic KV-masking guidance on models with per-suite LIBERO weights (GR00T N1.7 has libero_object + libero_goal only) = the libero_object / libero_goal part of pro_position.yaml, plus the unperturbed tasks (clean-harm check)
+defaults:
+  seed: 7
+jobs:
+  - benchmark: libero_pro
+    suite: libero_object
+    perturbation: position
+    levels: [swap, x0.2, x0.3, y0.2, y0.3]
+    episodes: 5
+  - benchmark: libero_pro
+    suite: libero_goal
+    perturbation: position
+    levels: [swap]
+    episodes: 5
+  - benchmark: libero_pro
+    suite: libero_object
+    perturbation: none
+    levels: [original]
+    episodes: 5
+  - benchmark: libero_pro
+    suite: libero_goal
+    perturbation: none
+    levels: [original]
+    episodes: 5
