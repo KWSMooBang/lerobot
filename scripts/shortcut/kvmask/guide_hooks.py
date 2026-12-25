@@ -65,7 +65,7 @@ import torch
 from ko_hooks import REGIONS, region_masks
 
 N_LAYERS = 18
-EXTRA_REGIONS = ("all", "name")
+EXTRA_REGIONS = ("all", "name", "bos")
 # PSG's name rule (github.com/QZhang2111/psg psg/name_rule.py, REVISION name-rule-2): the name = every noun phrase.
 CLOSED_CLASS = {
     "and", "in", "on", "into", "onto", "to", "of", "it", "inside", "next", "from", "between", "at", "with", "under",
@@ -154,6 +154,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     keep_only = spec.get("keep_only")  # [{"region", "layers"}]: no guidance, the expert sees only these KV cells
     for c in keep_only or []:
         assert c["region"] in regions and all(0 <= L < N_LAYERS for L in c["layers"]), c
+    # "vguide": {"prefix": [...], "gamma": γ, "region": "cam2", "layers": [8..17], "norm": true}: the keep-only base
+    # pass reads a cache whose region values on those layers are V⁺ + γ (V⁺ − V⁻) (V⁻ = the alt prefix with the
+    # prefix blocks), rescaled per token to ‖V⁺‖ if "norm" (KV-value guidance, one expert pass)
+    vguide = spec.get("vguide")
     dims = int(spec.get("dims", 6))
     st: dict[str, Any] = {"k": 0, "mode": None, "off": False}
     stats: dict[str, float] = defaultdict(float)
@@ -183,6 +187,26 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             stats["alt_prefix_calls"] += 1
         return st["alt"][ti]
 
+    def vguide_cache(base: Any) -> Any:
+        """The prefix KV with value guidance on the vguide region / layers; built once per sample_actions call."""
+        import copy
+
+        if "vg" not in st["alt"]:
+            g = vguide
+            alt = alt_cache(-1, {"prefix": g["prefix"]})
+            out = copy.deepcopy(base)
+            col = st["reg"][g.get("region", "cam2")][:, None, :, None]  # (B, 1, P, 1)
+            for L in g.get("layers", list(range(8, 18))):
+                vp, vm = out.layers[L].values, alt.layers[L].values
+                vh = vp.float() + float(g["gamma"]) * (vp.float() - vm.float())
+                if g.get("norm", True):
+                    vh = vh * vp.float().norm(dim=-1, keepdim=True) / (vh.norm(dim=-1, keepdim=True) + 1e-6)
+                out.layers[L].values = torch.where(col, vh.to(vp.dtype), vp)
+                stats["vguide_dv"] += float(((vh - vp.float()).norm(dim=-1) * col[..., 0]).sum() / col.sum().clamp(min=1))
+            st["alt"]["vg"] = out
+            stats["vguide_builds"] += 1
+        return st["alt"]["vg"]
+
     def swap_cache(base: Any, alt: Any, cols: dict[int, Any]) -> Any:
         """Copy of `base` whose (layer, column) cells in `cols` hold `alt`'s keys / values."""
         import copy
@@ -203,6 +227,9 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         pad = out[1]
         st["reg"] = {r: m & pad.bool() for r, m in region_masks(tk, tokens, masks, pad).items()}
         st["reg"]["all"] = pad.bool()
+        txt = st["reg"]["text"]  # first text column = <bos> (attention-sink candidate, no instruction content)
+        first = txt.float().argmax(-1)
+        st["reg"]["bos"] = torch.zeros_like(txt).scatter_(1, first[:, None], True) & txt.any(-1, keepdim=True)
         st["reg"]["name"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1]).to(pad.device) & pad.bool()
         stats["name_found"] += float(st["reg"]["name"].any(-1).sum())
         st["P"] = pad.shape[1]
@@ -336,7 +363,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             ko_cols = {L: allc & ~kept[L] if L in kept else allc for L in range(N_LAYERS)}
             st["cols"] = ko_cols
             st["mode"] = "mask"
-            v = call(past_key_values)
+            base_cache = vguide_cache(past_key_values) if vguide is not None else past_key_values
+            v = call(base_cache)
             stats["keep_only_steps"] += 1
             ko_terms = [(ti, t) for ti, t in enumerate(terms) if term_on(t, k)]
             if not ko_terms:
@@ -344,27 +372,55 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 st.pop("cols", None)
                 return v
             # keep-only base + guidance: each term's pass keeps the same keep-only mask (plus its own "mask" cells)
-            # and reads its alt prefix KV if it has "prefix" (e.g. wrist rows blocked from cam1 / text in the VLM)
-            # "ref": "full" = the term's difference is taken on the full-KV expert instead: v_full − v_i, both without
-            # the keep-only mask (v_i reads the term's alt prefix / its own "mask" cells), added to the keep-only v
+            # and reads its alt prefix KV if it has "prefix" (e.g. wrist rows blocked from cam1 / text in the VLM).
+            # "ref": "full" = the term's difference is taken on the full-KV expert instead (v_full − v_i, no keep-only
+            # mask); a term "keep_only" list = its own reference mask (v_ref, v_i both read only those cells, e.g.
+            # ko_img), the difference added to the keep-only v. "ortho": drop the part of Δ parallel to v (per action
+            # row) and keep ‖v‖; "gate": [c_min, c_max] scales w by clip((c − c_min) / (c_max − c_min)), c = 1 − cos
+            # of v_ref and v_i xyz over the first "gate_rows" (5) action rows.
             out = v.clone()
-            v_full = None
+            refs: dict[str, Any] = {}
             for ti, t in ko_terms:
                 extra = fixed_cols(t) if "mask" in t else {}
-                if t.get("ref") == "full":
-                    if v_full is None:
-                        st["mode"], st["cols"] = None, {}
-                        v_full = call(past_key_values)
+                if t.get("ref") == "full" or "keep_only" in t:
+                    if "keep_only" in t:
+                        kk = fixed_cols({"mask": t["keep_only"]})
+                        tcols = {L: allc & ~kk[L] if L in kk else allc for L in range(N_LAYERS)}
+                    else:
+                        tcols = {}
+                    key = json.dumps(t.get("keep_only"))
+                    if key not in refs:
+                        st["mode"], st["cols"] = ("mask", tcols) if tcols else (None, {})
+                        refs[key] = call(past_key_values)
                         st["mode"] = "mask"
-                    st["cols"] = extra
-                    ref = v_full
+                    st["cols"] = {L: tcols.get(L, torch.zeros_like(allc)) | extra.get(L, torch.zeros_like(allc))
+                                  for L in range(N_LAYERS)}
+                    ref = refs[key]
                 else:
                     st["cols"] = {L: ko_cols[L] | extra[L] if L in extra else ko_cols[L] for L in range(N_LAYERS)}
                     ref = v
                 vi = call(alt_cache(ti, t) if "prefix" in t else past_key_values)
-                out[..., :dims] = out[..., :dims] + t["w"] * (ref[..., :dims] - vi[..., :dims])
+                d = (ref[..., :dims] - vi[..., :dims]).float()
+                w = torch.full(d.shape[:1], float(t["w"]), device=d.device)
+                if "gate" in t:
+                    lo, hi = t["gate"]
+                    m = int(t.get("gate_rows", 5))
+                    a, b = ref[:, :m, :3].float().flatten(1), vi[:, :m, :3].float().flatten(1)
+                    c = 1 - torch.nn.functional.cosine_similarity(a, b, dim=-1)
+                    w = w * ((c - lo) / (hi - lo)).clamp(0, 1)
+                    stats["gate_c"] += float(c.mean())
+                    stats["gate_on"] += float((w > 0).float().mean())
+                vb = out[..., :dims].float()
+                if t.get("ortho"):
+                    vn = v[..., :dims].float()
+                    d = d - (d * vn).sum(-1, keepdim=True) / (vn.pow(2).sum(-1, keepdim=True) + 1e-8) * vn
+                    u = vb + w[:, None, None] * d
+                    u = u * vn.norm(dim=-1, keepdim=True) / (u.norm(dim=-1, keepdim=True) + 1e-8)
+                else:
+                    u = vb + w[:, None, None] * d
+                out[..., :dims] = u.to(out.dtype)
                 stats["guided_terms"] += 1
-                stats["dv_norm"] += float((ref[..., :dims] - vi[..., :dims]).norm(dim=-1).mean())
+                stats["dv_norm"] += float(d.norm(dim=-1).mean())
             st["mode"] = None
             st.pop("cols", None)
             stats["guided_steps"] += 1
