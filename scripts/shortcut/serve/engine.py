@@ -137,10 +137,11 @@ def load_any(ckpt: str, adapter: str | None, suite: str, n_action_steps: int, de
 
     register_plugins()
     if ckpt.startswith("openpi:"):  # openpi's official checkpoint (common.load_policy → libero_ckpt/openpi_libero)
+        ptype = "pi0" if ckpt.startswith("openpi:pi0_") else "pi05"
         policy, pre, post, _env_pre, env_post, _tok, meta = load_policy(
-            "pi05", ckpt, suite, n_action_steps, device
+            ptype, ckpt, suite, n_action_steps, device
         )
-        return Loaded(policy, pre, post, env_post, meta, "pi05")
+        return Loaded(policy, pre, post, env_post, meta, ptype)
     if ckpt.startswith(OTHER_MODELS):  # groot:libero (weights of `suite`), molmoact2:libero
         sys.path.insert(0, str(SHORTCUT / "other_models"))
         import loaders

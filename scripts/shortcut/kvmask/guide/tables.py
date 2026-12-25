@@ -18,12 +18,15 @@ PAPER.update({  # Table 3 per subset, Succ / Reach
     ("base", "CF-O"): (5.6, 7.4), ("cag", "CF-O"): (8.4, 13.6), ("psg", "CF-O"): (12.8, 28.4),
     ("base", "CF-OOD"): (6.5, 15.5), ("cag", "CF-OOD"): (10.8, 18.7), ("psg", "CF-OOD"): (10.8, 25.5),
     ("base", "PL"): (85.8, 94.5), ("cag", "PL"): (75.9, 94.6), ("psg", "PL"): (82.5, 93.7),  # Table 1 Layout
+    # Table 1 π0 row (openpi pi0_libero; LIBERO average as reported by openpi)
+    ("pi0", "PP-O"): (0.2, 0.0), ("pi0", "PP-G"): (14.0, 22.8), ("pi0", "PP-S"): (8.4, 90.0), ("pi0", "PL"): (76.9, 90.4),
 })  # fmt: skip
 # Table 1 aggregate columns, Succ / Reach (LIBERO: Succ only); Position Avg = mean of PP-O/G/S, Task Avg of PT-*
 PAPER_T1 = {
     "base": {"L": (96.7, None), "PP": (31.7, 62.6), "PT": (29.6, 44.6)},
     "cag": {"L": (87.7, None), "PP": (29.6, 61.1), "PT": (32.1, 47.7)},
     "psg": {"L": (95.2, None), "PP": (44.7, 76.5), "PT": (34.3, 50.4)},
+    "pi0": {"L": (94.2, None), "PP": (7.5, 37.6), "PT": (24.7, 33.0)},
 }
 T1_GROUPS = {"L": ("L-S", "L-O", "L-G", "L-L"), "PP": ("PP-O", "PP-G", "PP-S"), "PT": ("PT-O", "PT-G", "PT-S")}
 
@@ -82,7 +85,8 @@ def _avg(cells: dict, run: str, blocks: tuple) -> tuple | None:
 def table1(root: Path) -> str:
     """Paper Table 1 layout: LIBERO Avg Succ | Position O, G, S, Avg | Task Avg | Layout (Reach / Succ); paper value below."""
     cells = _cells(root)
-    runs = sorted({r for r, _ in cells}, key=lambda r: (r not in ("base", "cag", "psg"), ("base", "cag", "psg").index(r) if r in ("base", "cag", "psg") else 0, r))
+    order = ("pi0", "base", "cag", "psg")
+    runs = sorted({r for r, _ in cells}, key=lambda r: (r not in order, order.index(r) if r in order else 0, r))
     out = ["| 방법 | LIBERO Succ | PP-O R/S | PP-G R/S | PP-S R/S | Position Avg R/S | Task Avg R/S | Layout R/S |",
            "|---|---|---|---|---|---|---|---|"]  # fmt: skip
     for run in runs:

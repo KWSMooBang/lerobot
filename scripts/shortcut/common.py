@@ -527,7 +527,7 @@ def needs_libero_adapter(ckpt: str) -> bool:
 
 def model_tag(ckpt: str) -> str:
     known = {"lerobot/pi05_libero_finetuned": "pi05lib", "lerobot/pi05_base": "pi05base",
-             "openpi:pi05_libero": "pi05off"}  # T090: openpi's official LIBERO checkpoint
+             "openpi:pi05_libero": "pi05off", "openpi:pi0_libero": "pi0off"}  # T090: openpi's official LIBERO checkpoint
     return known.get(ckpt, re.sub(r"[^A-Za-z0-9]+", "-", ckpt.split("/")[-1]))
 
 
@@ -553,6 +553,12 @@ def load_policy(
         sys.path.insert(0, str(Path(__file__).resolve().parent / "libero_ckpt"))
         import openpi_libero
 
+        if ckpt.startswith("openpi:pi0_"):  # openpi's official π0 LIBERO checkpoint (openpi_pi0_libero)
+            import openpi_pi0_libero
+
+            if policy_type != "pi0" or libero_adapter:
+                raise ValueError(f"{ckpt}: --policy pi0 without an adapter")
+            return openpi_pi0_libero.load(ckpt, suite, n_action_steps, device)
         if policy_type != "pi05" or libero_adapter:
             raise ValueError(f"{ckpt}: --policy pi05 without an adapter")
         return openpi_libero.load(ckpt, suite, n_action_steps, device)
