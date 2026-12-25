@@ -1,0 +1,6 @@
+description: PSG (arXiv 2611.32206) Table 2 target-displacement block OS-G (LIBERO-Goal scenes, only the requested object moved to a grid place, 3 tasks x 7 places incl. the training place) - start states 6-15, seed 7, max 300 steps, stop at predicate
+defaults:
+  seed: 7
+  video: first:1
+jobs:
+  - {benchmark: psg_block, suite: OS-G, perturbation: psg}

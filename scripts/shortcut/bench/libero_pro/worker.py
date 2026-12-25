@@ -232,6 +232,7 @@ def run_unit(unit: dict[str, Any], client: PolicyClient) -> int:
             "pro_dir": entry["dir"],
             **{k: entry[k] for k in ("block", "reach_rule", "reach_target") if k in entry},
             **res,
+            **getattr(env, "reloc_info", {}),
             "dual": entry["dual"],
             "early_stop": not entry["dual"],
             "max_steps": int(unit["max_steps"]),

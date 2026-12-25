@@ -81,6 +81,8 @@ def block_entry(root: Path, block: dict[str, Any], task: dict[str, Any], check: 
         "reach_target": reach.get("target"),
         **({"predicate": task["predicate"], "training_condition": task.get("training_condition")}
            if task.get("predicate") else {}),
+        # OS-G: the requested object is moved to the block's place after the start state is loaded (sim.ProEnv.reset)
+        **({"relocate": task["relocate"], "place": task.get("place")} if "relocate" in task else {}),
     }
 
 

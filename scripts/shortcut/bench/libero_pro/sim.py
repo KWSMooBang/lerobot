@@ -199,6 +199,8 @@ class ProEnv:
         self.env.seed(seed)
         self.env.reset()
         obs = self.env.set_init_state(self.init_states[init_idx])
+        if "relocate" in self.entry:
+            self.reloc_info = self._relocate(self.entry["relocate"])
         for _ in range(NUM_STEPS_WAIT):
             obs, _, _, _ = self.env.step(DUMMY_ACTION)
         for robot in self.env.env.robots:
@@ -210,6 +212,25 @@ class ProEnv:
             )
         self.probe = ContactProbe(e)
         return obs
+
+    def _relocate(self, r: dict[str, Any] | None) -> dict[str, Any]:
+        """OS-G block: move the requested object's free joint to the place's world xy (z, orientation and every other
+        number of the start state kept; velocities of that joint zeroed), before the settle steps. The training
+        place (r None) only records the place."""
+        e = self.env.env
+        if r is None:
+            return {"place": self.entry.get("place"), "reloc_dist_m": 0.0}
+        sim_ = e.sim
+        jn = e.objects_dict[r["body"]].joints[-1]
+        a0, _ = sim_.model.get_joint_qpos_addr(jn)
+        v0, _ = sim_.model.get_joint_qvel_addr(jn)
+        src = np.array(sim_.data.qpos[a0:a0 + 2], dtype=np.float64)
+        dst = np.asarray(r["xy"], dtype=np.float64)
+        sim_.data.qpos[a0:a0 + 2] = dst
+        sim_.data.qvel[v0:v0 + 6] = 0.0
+        sim_.forward()
+        return {"place": self.entry.get("place"), "reloc_body": r["body"], "reloc_from_xy": src.round(4).tolist(),
+                "reloc_to_xy": dst.round(4).tolist(), "reloc_dist_m": round(float(np.linalg.norm(dst - src)), 4)}
 
     def step(self, a: np.ndarray) -> tuple[dict[str, Any], bool, bool | None]:
         obs, _, _, _ = self.env.step(np.asarray(a, dtype=np.float64))
