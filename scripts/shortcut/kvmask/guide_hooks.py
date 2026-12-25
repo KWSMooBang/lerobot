@@ -162,6 +162,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # pass in which the expert reads only dim_keep's cells (e.g. xyz from agentview + wrist, rotation / gripper from
     # the wrist alone)
     dim_keep = spec.get("dim_keep")
+    # "mass_swap": "A" | "B" (with keep_only = both images): attention-mass controls, see mass_swap_mask
+    mass_swap = spec.get("mass_swap")
     dims = int(spec.get("dims", 6))
     st: dict[str, Any] = {"k": 0, "mode": None, "off": False}
     stats: dict[str, float] = defaultdict(float)
@@ -200,13 +202,18 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             alt = alt_cache(-1, {"prefix": g["prefix"]})
             out = copy.deepcopy(base)
             col = st["reg"][g.get("region", "cam2")][:, None, :, None]  # (B, 1, P, 1)
+            gk = float(g.get("gamma_k", 0.0))  # key guidance (same rule; cached keys carry RoPE of the same positions)
             for L in g.get("layers", list(range(8, 18))):
-                vp, vm = out.layers[L].values, alt.layers[L].values
-                vh = vp.float() + float(g["gamma"]) * (vp.float() - vm.float())
-                if g.get("norm", True):
-                    vh = vh * vp.float().norm(dim=-1, keepdim=True) / (vh.norm(dim=-1, keepdim=True) + 1e-6)
-                out.layers[L].values = torch.where(col, vh.to(vp.dtype), vp)
-                stats["vguide_dv"] += float(((vh - vp.float()).norm(dim=-1) * col[..., 0]).sum() / col.sum().clamp(min=1))
+                for attr, gam in (("values", float(g["gamma"])), ("keys", gk)):
+                    if gam == 0.0:
+                        continue
+                    xp, xm = getattr(out.layers[L], attr), getattr(alt.layers[L], attr)
+                    xh = xp.float() + gam * (xp.float() - xm.float())
+                    if g.get("norm", True):
+                        xh = xh * xp.float().norm(dim=-1, keepdim=True) / (xh.norm(dim=-1, keepdim=True) + 1e-6)
+                    setattr(out.layers[L], attr, torch.where(col, xh.to(xp.dtype), xp))
+                    stats[f"vguide_d{attr[0]}"] += float(((xh - xp.float()).norm(dim=-1) * col[..., 0]).sum()
+                                                         / col.sum().clamp(min=1))
             st["alt"]["vg"] = out
             stats["vguide_builds"] += 1
         return st["alt"]["vg"]
@@ -259,6 +266,39 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             st["probs"][L] = probs
         return probs.mean((1, 2))
 
+    def mass_swap_mask(attn: Any, hs: Any, kwargs: dict, L: int, am: Any) -> Any:
+        """Per (sample, head, row) additive biases on the keep-only mask (both images kept, text masked) that move
+        attention mass between regions while keeping each region's internal distribution:
+        "A" (wrist content, image mass): agentview masked, wrist logits + log((Z_w + Z_a) / Z_w) — the wrist gets the
+        whole image mass ko_img gives both images; "B" (image content, wrist mass): both images + log(Z_w / (Z_w + Z_a))
+        — the images together get the mass ko_wall gives the wrist. Suffix logits untouched."""
+        from transformers.models.gemma.modeling_gemma import apply_rotary_pos_emb
+
+        q = attn.q_proj(hs).view(*hs.shape[:-1], -1, attn.head_dim).transpose(1, 2)
+        k = attn.k_proj(hs).view(*hs.shape[:-1], -1, attn.head_dim).transpose(1, 2)
+        cos, sin = kwargs["position_embeddings"]
+        q, k = apply_rotary_pos_emb(q, k, cos, sin)
+        keys = torch.cat([st["cache"].layers[L].keys, k], 2).float()
+        keys = keys.repeat_interleave(q.shape[1] // keys.shape[1], 1)
+        logits = (q.float() @ keys.transpose(-1, -2)) * attn.scaling + am.float()  # (B, H, S, P + S)
+        P = st["P"]
+        neg = torch.finfo(torch.float32).min
+        w, a = st["reg"]["cam2"][:, None, None, :], st["reg"]["cam1"][:, None, None, :]
+        lw = logits[..., :P].masked_fill(~w, neg).logsumexp(-1)  # (B, H, S)
+        la = logits[..., :P].masked_fill(~a, neg).logsumexp(-1)
+        lwa = torch.logaddexp(lw, la)
+        H, S = logits.shape[1], logits.shape[2]
+        out = am.float().expand(am.shape[0], H, S, am.shape[-1]).clone()
+        pre = out[..., :P]
+        if mass_swap == "A":
+            pre = torch.where(a, torch.full_like(pre, float(OPENPI_ATTENTION_MASK_VALUE)), pre)
+            pre = pre + w.float() * (lwa - lw)[..., None]
+        else:
+            pre = pre + (w | a).float() * (lw - lwa)[..., None]
+        out[..., :P] = pre
+        stats["mass_swap_bias"] += float((lwa - lw).mean())
+        return out.to(am.dtype)
+
     def pre_hook(L: int) -> Any:
         def hook(m: Any, args: tuple, kwargs: dict) -> Any:
             if st["mode"] == "record":
@@ -273,6 +313,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             am[..., :P] = torch.where(cols[:, None, None, :], torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE,
                                                                                dtype=am.dtype, device=am.device),
                                       am[..., :P])
+            if mass_swap is not None:
+                am = mass_swap_mask(m, args[0] if args else kwargs["hidden_states"], kwargs, L, am)
             kwargs["attention_mask"] = am
             return args, kwargs
 
@@ -367,6 +409,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             ko_cols = {L: allc & ~kept[L] if L in kept else allc for L in range(N_LAYERS)}
             st["cols"] = ko_cols
             st["mode"] = "mask"
+            st["cache"] = past_key_values
             base_cache = vguide_cache(past_key_values) if vguide is not None else past_key_values
             v = call(base_cache)
             stats["keep_only_steps"] += 1
