@@ -51,6 +51,15 @@ goal 300, libero_10 520).
   spatial/object 1, libero_10 tasks 0–1 share a scene (k=2). chance = 1/k.
 - Video file: `videos/<suite>/taskNN/<cond>_<variant>[_rK]_initNN.mp4` (agentview | wrist, 10 fps, 512×256).
 
+## KV-masking guidance (`kvmask/guide_hooks.py`, `kvmask/guide/`)
+
+Inference-only steering of the action expert through the VLM prefix KV cache (`SC_GUIDE` json, specs in
+`kvmask/guide/configs.json`): CFG-style terms over masked / alt-prefix KV cells, influence selectors
+(thresh / cum / topk), and `keep_only` (the expert reads only chosen cells, optionally with terms on top).
+Benchmarks: `run_dev.sh` (700-ep dev set), `run_flip.sh` (125-ep flip set), `run_psg*.sh` (PSG protocol),
+`run_vlabench.sh`, `run_agnostic.sh` (GR00T / MolmoAct2 via `guide_any/`); `reach.py` compares runs per block.
+Results and judgement: EXPERIMENTS.md MT2.
+
 ## Environment notes
 
 - Python 3.12 venv (`uv sync --locked --python 3.12 --extra libero --extra pi`). With 3.14, draccus fails to parse configs.

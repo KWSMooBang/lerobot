@@ -87,7 +87,7 @@ def block_entry(root: Path, block: dict[str, Any], task: dict[str, Any], check: 
 class PsgBlockAdapter(LiberoProAdapter):
     name = "psg_block"
     suites = PRO_BLOCKS
-    job_keys = frozenset({"start_states"})
+    job_keys = frozenset({"start_states", "id_suffix"})
 
     def root(self) -> Path:
         return catalog.pro_root()
@@ -143,7 +143,8 @@ class PsgBlockAdapter(LiberoProAdapter):
         }
 
     def job_id(self, job: dict[str, Any]) -> str:
-        return f"psg-{job['suite']}"
+        # id_suffix: several jobs of one block in a battery (e.g. an episode subset, one job per (task, start))
+        return f"psg-{job['suite']}" + (f"-{job['id_suffix']}" if job.get("id_suffix") else "")
 
     def plan(self, job: dict[str, Any], ctx: Context) -> JobPlan:
         j = self._job(job, ctx)
@@ -227,7 +228,7 @@ class PsgBlockCfAdapter(PsgBlockAdapter):
         for b in [suite] if suite else list(self.suites):
             blk = load_block(b)
             e = entry(self.name, b, "perturbation", "psg", description=blk.get("title", b),
-                      count=len(blk["tasks"]), tasks=list(range(10)))  # fmt: skip
+                      count=len(blk["tasks"]), tasks=[int(t["index"]) for t in blk["tasks"]])  # fmt: skip  (CF-S / CF-OOD: 15)
             e["missing"] = [] if self.root().exists() and self.python().exists() else [f"{self.name} install"]
             out.append(e)  # type: ignore[arg-type]
         return out

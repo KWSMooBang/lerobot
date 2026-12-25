@@ -10,7 +10,10 @@ textrest) or, with "thresh": θ, the (region × layer) cells whose influence sha
 influence E = action-token attention mass on the region (mean over heads and action rows) × mean ‖v‖ of its keys'
 values (the E_attn estimator of stage 0-c, top-cell agreement with the true knockout effect 0.86), share = E / Σ E over
 `thresh_regions` × all 18 layers; "cum": X instead picks the largest cells until their shares sum to ≥ X, "topk": k
-the k largest (model-agnostic: π0's influence is flatter than π0.5's, top cell ≈ 4 % vs ≈ 15–30 %); with "below": true the cells whose share is < θ instead (inverse threshold: every
+the k largest; "keep": true masks everything BUT the chosen cells (keep-only pass: w −1 = replace v by the velocity
+computed from the chosen cells alone, w −2 = extrapolate past it); with "prefix" and "swap_cells": true the chosen
+cells are not masked but read from the term's alt prefix KV (e.g. rows img → cols instr blocked in the VLM: the
+instruction-blind version of just those cells; cell-local instruction contrast) (model-agnostic: π0's influence is flatter than π0.5's, top cell ≈ 4 % vs ≈ 15–30 %); with "below": true the cells whose share is < θ instead (inverse threshold: every
 low-influence cell masked at once, so v − v_i is their joint contribution). The mass is computed from the unmasked pass's own q / k (eager, extra matmul).
 
 SC_GUIDE='<json>' (attached by common.load_policy):
@@ -30,6 +33,19 @@ PSG's direct cut reads "every prompt token from <bos> to the closing newline" = 
 full sample with the prompt masked out (token mask all zero), same noise, then a = a_u + ω (a_c − a_u) on all dims.
 Works for π0.5 and π0 (lerobot PI0Policy: same PaliGemma + Gemma expert; π0's suffix starts with a state token,
 which the mass leaves out: only the last chunk_size rows are read).
+Controls: top-level "vscale": s scales v's motion dims by s (one pass; with "steps"); a term "rand": k picks k
+uniformly random cells (seeded generator, "seed") instead of thresh. A thresh / cum / topk term with "measure": "read"
+scores a cell by ‖Σ_{j∈cell} a_j v_j‖ (per head and action row, before o_proj; VLA-MI phase40: rank 0.80 vs eattn 0.78,
+top-1 0.80 vs 0.64) instead of mass × mean ‖v‖.
+Top-level "keep_only": [{"region": r, "layers": [...]}, ...] (no terms): one plain pass per denoising step (all steps,
+or "steps") in which the action expert reads ONLY those prefix KV cells; every other prefix column of every layer is
+masked (e.g. wrist L12-15 only: {"keep_only": [{"region": "cam2", "layers": [12, 13, 14, 15]}]}).
+With "terms" as well, that keep-only pass is the base velocity v and every term's pass keeps the same mask (plus
+its own "mask" cells) and reads its alt prefix KV if it has "prefix": ṽ = v + Σ w (v − v_i), e.g. wrist-only base,
+term = wrist rows blocked from cam1 / text in the VLM: {"keep_only": [cam2 all], "terms": [{"prefix": [{"rows":
+"cam2", "cols": "cam1"}, {"rows": "cam2", "cols": "text"}], "w": 2}]}.
+A term with "ref": "full" uses the full-KV expert as its reference: ṽ = v_keep + w (v_full − v_i) (v_i: full KV of
+the term's alt prefix, no keep-only mask), e.g. every cross-modality read blocked in the VLM.
 SC_GUIDE_LOG=<path>: call counts and, for thresh terms, how often each (region, layer) cell was masked.
 """
 
@@ -120,6 +136,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     cag = spec.get("cag")
     regions = (*REGIONS, *EXTRA_REGIONS)
     for t in terms:
+        if "rand" in t:
+            t.setdefault("thresh", None)
         for k in ("cum", "topk"):  # model-agnostic selectors (θ does not transfer across models): same machinery
             if k in t:
                 assert "thresh" not in t, f"a term has one of thresh / cum / topk: {t}"
@@ -132,6 +150,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             assert c["rows"] in regions and c["cols"] in regions, c
         t.setdefault("thresh_regions", ["cam1", "cam2", "instr", "textrest"])
     steps = set(spec["steps"]) if "steps" in spec else None
+    vscale = float(spec["vscale"]) if "vscale" in spec else None  # control: plain velocity scaling
+    keep_only = spec.get("keep_only")  # [{"region", "layers"}]: no guidance, the expert sees only these KV cells
+    for c in keep_only or []:
+        assert c["region"] in regions and all(0 <= L < N_LAYERS for L in c["layers"]), c
     dims = int(spec.get("dims", 6))
     st: dict[str, Any] = {"k": 0, "mode": None, "off": False}
     stats: dict[str, float] = defaultdict(float)
@@ -161,6 +183,19 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             stats["alt_prefix_calls"] += 1
         return st["alt"][ti]
 
+    def swap_cache(base: Any, alt: Any, cols: dict[int, Any]) -> Any:
+        """Copy of `base` whose (layer, column) cells in `cols` hold `alt`'s keys / values."""
+        import copy
+
+        out = copy.deepcopy(base)
+        for L, c in cols.items():
+            m = c[:, None, :, None]  # (B, 1, P, 1)
+            lay, src = out.layers[L], alt.layers[L]
+            lay.keys = torch.where(m, src.keys, lay.keys)
+            lay.values = torch.where(m, src.values, lay.values)
+        stats["swapped_cells"] += float(sum(c.any(-1).float().sum() for c in cols.values()))
+        return out
+
     def embed_wrapped(images: Any, img_masks: Any, tokens: Any, masks: Any, *a: Any, **kw: Any) -> Any:
         out = orig_embed(images, img_masks, tokens, masks, *a, **kw)
         if st["off"]:
@@ -188,7 +223,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         keys = keys.repeat_interleave(q.shape[1] // keys.shape[1], 1)
         logits = (q.float() @ keys.transpose(-1, -2)) * attn.scaling + kwargs["attention_mask"].float()
         # last chunk_size rows = action tokens (π0.5: the whole suffix; π0: drops the leading state token)
-        return logits.softmax(-1)[..., -model.config.chunk_size :, : st["P"]].mean((1, 2))
+        probs = logits.softmax(-1)[..., -model.config.chunk_size :, : st["P"]]  # (B, H, rows, P)
+        if st.get("need_probs"):
+            st["probs"][L] = probs
+        return probs.mean((1, 2))
 
     def pre_hook(L: int) -> Any:
         def hook(m: Any, args: tuple, kwargs: dict) -> Any:
@@ -220,16 +258,30 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         regs = t["thresh_regions"]
         E = []  # (B, L, R)
         for L in range(N_LAYERS):
-            vnorm = past_key_values.layers[L].values.float().norm(dim=-1).mean(1)  # (B, P)
+            vals = past_key_values.layers[L].values.float()  # (B, Hkv, P, D)
             row = []
-            for r in regs:
-                col = st["reg"][r].float()
-                n = col.sum(-1).clamp(min=1)
-                row.append((st["mass"][L] * col).sum(-1) * (vnorm * col).sum(-1) / n)
+            if t.get("measure") == "read":  # ‖Σ_{j∈R} a_j v_j‖ per head and action row (before o_proj), mean
+                pr = st["probs"][L].float()  # (B, H, S, P)
+                vv = vals.repeat_interleave(pr.shape[1] // vals.shape[1], 1)  # (B, H, P, D)
+                for r in regs:
+                    col = st["reg"][r].float()[:, None, None, :]
+                    row.append(((pr * col) @ vv).norm(dim=-1).mean((1, 2)))
+            else:  # eattn: mass × mean ‖v‖
+                vnorm = vals.norm(dim=-1).mean(1)  # (B, P)
+                for r in regs:
+                    col = st["reg"][r].float()
+                    n = col.sum(-1).clamp(min=1)
+                    row.append((st["mass"][L] * col).sum(-1) * (vnorm * col).sum(-1) / n)
             E.append(torch.stack(row, -1))
         E = torch.stack(E, 1)
         share = E / E.sum((1, 2), keepdim=True).clamp(min=1e-12)
-        if t.get("_sel") == "topk":  # the k largest cells
+        if "rand" in t:  # control: `rand` uniformly random cells (same machinery, influence ignored)
+            if "gen" not in st:
+                st["gen"] = torch.Generator(device=share.device).manual_seed(int(t.get("seed", 0)))
+            flat = share.flatten(1)
+            idx = torch.rand(flat.shape, generator=st["gen"], device=flat.device).argsort(1)[:, : int(t["rand"])]
+            sel = torch.zeros_like(flat, dtype=torch.bool).scatter_(1, idx, True).view_as(share)
+        elif t.get("_sel") == "topk":  # the k largest cells
             flat = share.flatten(1)
             sel = torch.zeros_like(flat, dtype=torch.bool).scatter_(1, flat.topk(int(t["topk"]), 1).indices, True)
             sel = sel.view_as(share)
@@ -246,6 +298,9 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             for ri, r in enumerate(regs):
                 c = c | (sel[:, L, ri][:, None] & st["reg"][r])
                 stats[f"sel_{r}_L{L}"] += float(sel[:, L, ri].float().sum())
+                stats[f"share_{r}_L{L}"] += float(share[:, L, ri].sum())  # / thresh_samples = mean share
+            if t.get("keep"):  # keep-only: mask every other prefix column at this layer (all of it if none chosen)
+                c = st["reg"]["all"] & ~c
             if bool(c.any()):
                 out[L] = c
         stats["thresh_samples"] += sel.shape[0]
@@ -274,6 +329,52 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             return orig_denoise(*aa, **kw)
 
         k = st["k"]
+        if keep_only is not None and (steps is None or k in steps):  # single pass, expert reads only these cells
+            st["k"] += 1
+            kept = fixed_cols({"mask": keep_only})
+            allc = st["reg"]["all"]
+            ko_cols = {L: allc & ~kept[L] if L in kept else allc for L in range(N_LAYERS)}
+            st["cols"] = ko_cols
+            st["mode"] = "mask"
+            v = call(past_key_values)
+            stats["keep_only_steps"] += 1
+            ko_terms = [(ti, t) for ti, t in enumerate(terms) if term_on(t, k)]
+            if not ko_terms:
+                st["mode"] = None
+                st.pop("cols", None)
+                return v
+            # keep-only base + guidance: each term's pass keeps the same keep-only mask (plus its own "mask" cells)
+            # and reads its alt prefix KV if it has "prefix" (e.g. wrist rows blocked from cam1 / text in the VLM)
+            # "ref": "full" = the term's difference is taken on the full-KV expert instead: v_full − v_i, both without
+            # the keep-only mask (v_i reads the term's alt prefix / its own "mask" cells), added to the keep-only v
+            out = v.clone()
+            v_full = None
+            for ti, t in ko_terms:
+                extra = fixed_cols(t) if "mask" in t else {}
+                if t.get("ref") == "full":
+                    if v_full is None:
+                        st["mode"], st["cols"] = None, {}
+                        v_full = call(past_key_values)
+                        st["mode"] = "mask"
+                    st["cols"] = extra
+                    ref = v_full
+                else:
+                    st["cols"] = {L: ko_cols[L] | extra[L] if L in extra else ko_cols[L] for L in range(N_LAYERS)}
+                    ref = v
+                vi = call(alt_cache(ti, t) if "prefix" in t else past_key_values)
+                out[..., :dims] = out[..., :dims] + t["w"] * (ref[..., :dims] - vi[..., :dims])
+                stats["guided_terms"] += 1
+                stats["dv_norm"] += float((ref[..., :dims] - vi[..., :dims]).norm(dim=-1).mean())
+            st["mode"] = None
+            st.pop("cols", None)
+            stats["guided_steps"] += 1
+            return out
+        if vscale is not None and (steps is None or k in steps):  # control: v × s on the motion dims, one pass
+            st["k"] += 1
+            v = call(past_key_values).clone()
+            v[..., :dims] = v[..., :dims] * vscale
+            stats["vscale_steps"] += 1
+            return v
         active = [(ti, t) for ti, t in enumerate(terms) if term_on(t, k)]
         st["k"] += 1
         if not active:
@@ -281,14 +382,19 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             return call(past_key_values)
         st["cache"] = past_key_values
         st["mode"] = "record" if any("thresh" in t for _, t in active) else None
-        st["mass"] = {}
+        st["mass"], st["probs"] = {}, {}
+        st["need_probs"] = any(t.get("measure") == "read" for _, t in active)
         v = call(past_key_values)
         out = v.clone()
         for ti, t in active:
             st["cols"] = (fixed_cols(t) if "mask" in t else
                           thresh_cols(t, past_key_values) if "thresh" in t else {})
             st["mode"] = "mask"
-            cache = alt_cache(ti, t) if "prefix" in t else past_key_values
+            if t.get("swap_cells"):  # chosen cells read from the term's alt prefix (no masking): cell-local contrast
+                cache = swap_cache(past_key_values, alt_cache(ti, t), st["cols"])
+                st["cols"] = {}
+            else:
+                cache = alt_cache(ti, t) if "prefix" in t else past_key_values
             vi = call(cache)
             out[..., :dims] = out[..., :dims] + t["w"] * (v[..., :dims] - vi[..., :dims])
             stats["guided_terms"] += 1
