@@ -1537,5 +1537,64 @@
     "w": 2.0
    }
   ]
+ },
+ "kow_xmod_x2": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "terms": [
+   {
+    "prefix": [
+     {
+      "rows": "cam1",
+      "cols": "cam2"
+     },
+     {
+      "rows": "cam1",
+      "cols": "text"
+     },
+     {
+      "rows": "cam2",
+      "cols": "cam1"
+     },
+     {
+      "rows": "cam2",
+      "cols": "text"
+     },
+     {
+      "rows": "text",
+      "cols": "cam1"
+     },
+     {
+      "rows": "text",
+      "cols": "cam2"
+     }
+    ],
+    "w": 2.0,
+    "ref": "full"
+   }
+  ]
  }
 }

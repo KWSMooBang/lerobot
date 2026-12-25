@@ -44,6 +44,8 @@ With "terms" as well, that keep-only pass is the base velocity v and every term'
 its own "mask" cells) and reads its alt prefix KV if it has "prefix": ṽ = v + Σ w (v − v_i), e.g. wrist-only base,
 term = wrist rows blocked from cam1 / text in the VLM: {"keep_only": [cam2 all], "terms": [{"prefix": [{"rows":
 "cam2", "cols": "cam1"}, {"rows": "cam2", "cols": "text"}], "w": 2}]}.
+A term with "ref": "full" uses the full-KV expert as its reference: ṽ = v_keep + w (v_full − v_i) (v_i: full KV of
+the term's alt prefix, no keep-only mask), e.g. every cross-modality read blocked in the VLM.
 SC_GUIDE_LOG=<path>: call counts and, for thresh terms, how often each (region, layer) cell was masked.
 """
 
@@ -343,14 +345,26 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 return v
             # keep-only base + guidance: each term's pass keeps the same keep-only mask (plus its own "mask" cells)
             # and reads its alt prefix KV if it has "prefix" (e.g. wrist rows blocked from cam1 / text in the VLM)
+            # "ref": "full" = the term's difference is taken on the full-KV expert instead: v_full − v_i, both without
+            # the keep-only mask (v_i reads the term's alt prefix / its own "mask" cells), added to the keep-only v
             out = v.clone()
+            v_full = None
             for ti, t in ko_terms:
                 extra = fixed_cols(t) if "mask" in t else {}
-                st["cols"] = {L: ko_cols[L] | extra[L] if L in extra else ko_cols[L] for L in range(N_LAYERS)}
+                if t.get("ref") == "full":
+                    if v_full is None:
+                        st["mode"], st["cols"] = None, {}
+                        v_full = call(past_key_values)
+                        st["mode"] = "mask"
+                    st["cols"] = extra
+                    ref = v_full
+                else:
+                    st["cols"] = {L: ko_cols[L] | extra[L] if L in extra else ko_cols[L] for L in range(N_LAYERS)}
+                    ref = v
                 vi = call(alt_cache(ti, t) if "prefix" in t else past_key_values)
-                out[..., :dims] = out[..., :dims] + t["w"] * (v[..., :dims] - vi[..., :dims])
+                out[..., :dims] = out[..., :dims] + t["w"] * (ref[..., :dims] - vi[..., :dims])
                 stats["guided_terms"] += 1
-                stats["dv_norm"] += float((v[..., :dims] - vi[..., :dims]).norm(dim=-1).mean())
+                stats["dv_norm"] += float((ref[..., :dims] - vi[..., :dims]).norm(dim=-1).mean())
             st["mode"] = None
             st.pop("cols", None)
             stats["guided_steps"] += 1
