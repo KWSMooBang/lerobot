@@ -552,6 +552,17 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - closed-loop (30 follow 쌍 × 10 episode, 기준선 B 0.96; closed/patch/r1): vl 전부 · 16층 지시문 단어 · step 3 만 모두 B 0.90–0.97 (A 0), step 0–1 만 B 0 · A 0.97, vl 텍스트 영역 B 0.55–0.60, vl 이미지 영역 B 0.00–0.04 (A 0.63–0.91). → open-loop 결론이 closed-loop 에서도 그대로.
 **판단**: keep (open-loop) — 지시문 정보의 이동은 LLM 이 아니라 그 뒤 vl self-attention 에서 일어나고, DiT 는 지시문 단어를 직접 읽는 길이 주, 이미지 토큰으로 옮겨진 정보가 보조. denoising 은 마지막 step 결정. next: closed-loop 기준선 · 영역 patch.
 
+## T104 circuit tracing 42단계: 지시문은 텍스트에서 손목 토큰으로 바로 감 (4–7층 중심), agentview 경유는 손목 표현의 9–13% · action 몫 2–5% (open-loop, 공식 pi05_libero, VGI-104 GPU 6, 2026-12-25)
+
+- 사람 질문: "text 정보가 바로 wrist로 전달되는지, 아니면 text→agentview→wrist로 … modality 사이 attention을 끊어보면서". Goal goal20 20 쌍 · Object follow 10 · shortcut 11 쌍, 잡기 전 호출 쌍마다 10 frame, 지시문 a / b 같은 이미지.
+- VLM attention 을 같은 계산의 eager 구현으로 바꿔 edge X←Y (A = agentview · W = 손목 · T = 텍스트 전부) 를 층 창별로 편집: frz (X 가 읽는 Y 의 key/value 를 지시문 a 행 것으로 — 지시문 몫만 막고 시각 정보 · attention 분포 유지), cut (edge 제거, 사람 제안). 지표: Δ = b − a 방향 proj (손목 cache value 8–15층 등), expert 가 손목 KV 만 읽을 때의 action proj. 검사: 바꾼 attention = 모델 eager (차이 0), frz W←T + W←A 의 손목 v 0.000.
+- frz: 직접만 (W←A 고정) 손목 v 8–15층 0.85 · 0.85 · 0.90 (Goal · Object follow · shortcut), agentview 경유만 (W←T 고정) 0.13 · 0.12 · 0.09, 합 0.97–0.99, 41 쌍 모두 직접 > 경유. action (손목 KV 만): 직접만 편집 없음의 79% · 72% · 90%, 경유만 4% · 5% · 2%. agentview 도 지시문을 텍스트에서 직접 받음 (frz A←T 면 agentview 변화 0.04–0.05).
+- 층 창 (frz W←T): 4–7층만 막아도 손목 몫 0.55 · 0.60 · 0.53 (0–3층 0.76–0.89, 8–11층 0.77–0.84, 12–17층 0.97–0.98); 손목 KV action 몫 0.63 → 0.36 (Goal). 관찰 분해: 0–4층 손목 attention 출력 변화의 0.70–1.2 가 텍스트를 읽어 생기고, 10층 뒤엔 손목끼리 옮김 (0.5–0.8).
+- cut 도 같은 순서 (cut W←T 0.11–0.20, cut W←A 0.60–0.70, cut A←T 0.88–0.89) 지만 cut 만으로 손목 value 가 지시문 효과의 0.9–1.5 배 움직임 (텍스트 sink · agentview 시각 정보 제거) → frz 로 판단.
+- 결과: /outputs/VLA-MI/circuit_tracing/phase42_route/README.md. 스크립트 circuit/phase42_route.py.
+
+**판단**: keep — 손목 토큰은 지시문을 텍스트에서 직접 (4–7층 중심) 받고, 시각 (layout) 정보는 agentview 에서 받음 (T100): 두 정보가 다른 길로 손목에 모임. agentview 경유 지시문 몫은 작고 action 에 거의 안 쓰임. shortcut 쌍도 같은 경로 (크기만 조금 작음). 다음: 텍스트를 지시문 단어 / 나머지로 나눠 같은 frz, 4–7층 텍스트 → 손목 head 단위, closed-loop.
+
 ## T103 circuit tracing 41단계: 실행 정보는 거의 모든 칸에 있음 · 영향력 칸은 action 요약만 조금 더 담음 · th05_p2 는 하던 실행을 더 세게 함 (공식 pi05_libero, CPU, 2026-12-24)
 
 - 요청: masking 세션 "7번" (이야기 3 을 "영향력 칸에 실행 정보가 밀집" 으로 바꿀 수 있나; 사람 승인 1단계 "시작", 물체 = 처음 잡은 물체). phase40 의 LIBERO-PRO Object position 5,888 호출 + masking 세션 pos-base / pos-th05_p2 기록.
