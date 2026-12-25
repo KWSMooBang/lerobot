@@ -162,6 +162,8 @@ _ENV: dict[str, Any] = {}
 
 def env_for(entry: dict[str, Any], unit: dict[str, Any]) -> Any:
     key = f"{entry['bddl']}|{unit['backend']}|{unit['env_hw']}"
+    if "relocate" in entry:  # OS-G: the scenes of one task share the bddl, the env holds the scene's relocation
+        key += f"|{entry.get('place')}"
     if key not in _ENV:
         for e in _ENV.values():
             e.close()
