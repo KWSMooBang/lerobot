@@ -500,7 +500,12 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
 
 def guide_from_env(policy: Any, raw: str) -> dict[str, Any]:
     spec = json.loads(Path(raw).read_text() if os.path.isfile(raw) else raw)
-    info = attach_guide(policy, spec)
+    if "contrastflow" in spec or "writeback" in spec:  # re-implemented baselines (baseline_hooks.py)
+        from baseline_hooks import attach_baseline
+
+        info = attach_baseline(policy, spec)
+    else:
+        info = attach_guide(policy, spec)
     if log := os.environ.get("SC_GUIDE_LOG"):
         atexit.register(lambda: Path(log).write_text(json.dumps({"spec": spec, "stats": dict(info["stats"])},
                                                                 indent=1)))

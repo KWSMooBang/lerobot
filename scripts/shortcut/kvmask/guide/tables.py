@@ -85,7 +85,7 @@ def _avg(cells: dict, run: str, blocks: tuple) -> tuple | None:
 def table1(root: Path) -> str:
     """Paper Table 1 layout: LIBERO Avg Succ | Position O, G, S, Avg | Task Avg | Layout (Reach / Succ); paper value below."""
     cells = _cells(root)
-    order = ("pi0", "base", "cag", "psg")
+    order = ("pi0", "base", "cag", "psg", "cflow", "wback")
     runs = sorted({r for r, _ in cells}, key=lambda r: (r not in order, order.index(r) if r in order else 0, r))
     out = ["| 방법 | LIBERO Succ | PP-O R/S | PP-G R/S | PP-S R/S | Position Avg R/S | Task Avg R/S | Layout R/S |",
            "|---|---|---|---|---|---|---|---|"]  # fmt: skip
