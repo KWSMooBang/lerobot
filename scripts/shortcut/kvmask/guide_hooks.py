@@ -158,6 +158,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # pass reads a cache whose region values on those layers are V⁺ + γ (V⁺ − V⁻) (V⁻ = the alt prefix with the
     # prefix blocks), rescaled per token to ‖V⁺‖ if "norm" (KV-value guidance, one expert pass)
     vguide = spec.get("vguide")
+    # "dim_keep": {"keep_only": [...], "dims": [0, 1, 2]}: with keep_only, those action dims are taken from a second
+    # pass in which the expert reads only dim_keep's cells (e.g. xyz from agentview + wrist, rotation / gripper from
+    # the wrist alone)
+    dim_keep = spec.get("dim_keep")
     dims = int(spec.get("dims", 6))
     st: dict[str, Any] = {"k": 0, "mode": None, "off": False}
     stats: dict[str, float] = defaultdict(float)
@@ -366,6 +370,15 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             base_cache = vguide_cache(past_key_values) if vguide is not None else past_key_values
             v = call(base_cache)
             stats["keep_only_steps"] += 1
+            if dim_keep is not None:  # these action dims come from a second pass that reads only dim_keep's cells
+                dk = fixed_cols({"mask": dim_keep["keep_only"]})
+                st["cols"] = {L: allc & ~dk[L] if L in dk else allc for L in range(N_LAYERS)}
+                va = call(base_cache)
+                v = v.clone()
+                idx = list(dim_keep["dims"])
+                v[..., idx] = va[..., idx]
+                st["cols"] = ko_cols
+                stats["dim_keep_steps"] += 1
             ko_terms = [(ti, t) for ti, t in enumerate(terms) if term_on(t, k)]
             if not ko_terms:
                 st["mode"] = None
