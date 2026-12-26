@@ -131,6 +131,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
 
     model = policy.model
     expert = model.paligemma_with_expert.gemma_expert.model.layers
+    vlm_layers = model.paligemma_with_expert.paligemma.model.language_model.layers
     tk = load_tokenizer()
     terms = [dict(t) for t in spec.get("terms", [])]
     cag = spec.get("cag")
@@ -148,6 +149,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             assert c["region"] in regions and all(0 <= L < N_LAYERS for L in c["layers"]), c
         for c in t.get("prefix", []):
             assert c["rows"] in regions and c["cols"] in regions, c
+            assert all(0 <= L < N_LAYERS for L in c.get("layers", [])), c
         t.setdefault("thresh_regions", ["cam1", "cam2", "instr", "textrest"])
     steps = set(spec["steps"]) if "steps" in spec else None
     vscale = float(spec["vscale"]) if "vscale" in spec else None  # control: plain velocity scaling
@@ -183,13 +185,32 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         if ti not in st["alt"]:
             kw = dict(st["prefix_kw"])
             am = kw["attention_mask"]
+            neg = torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE, dtype=am.dtype, device=am.device)
+            # a prefix block with "layers" applies only in those VLM layers (per-layer mask via self_attn pre-hooks);
+            # without "layers" it applies in every layer (one shared mask)
             blk = torch.zeros(am.shape[0], am.shape[-2], am.shape[-1], dtype=torch.bool, device=am.device)
+            lblk: dict[int, Any] = {}
             for c in t["prefix"]:
-                blk |= st["reg"][c["rows"]][:, :, None] & st["reg"][c["cols"]][:, None, :]
-            kw["attention_mask"] = torch.where(blk[:, None], torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE,
-                                                                               dtype=am.dtype, device=am.device), am)
-            with torch.inference_mode():
-                _, st["alt"][ti] = orig_pwe_forward(**kw)
+                b = st["reg"][c["rows"]][:, :, None] & st["reg"][c["cols"]][:, None, :]
+                if "layers" in c:
+                    for L in c["layers"]:
+                        lblk[L] = lblk[L] | b if L in lblk else b
+                else:
+                    blk |= b
+            kw["attention_mask"] = torch.where(blk[:, None], neg, am)
+            hs = []
+            for L, b in lblk.items():
+                def lhook(m: Any, args: tuple, kwargs: dict, b: Any = b) -> Any:
+                    kwargs["attention_mask"] = torch.where(b[:, None], neg, kwargs["attention_mask"])
+                    stats["alt_layer_blocks"] += 1
+                    return args, kwargs
+                hs.append(vlm_layers[L].self_attn.register_forward_pre_hook(lhook, with_kwargs=True))
+            try:
+                with torch.inference_mode():
+                    _, st["alt"][ti] = orig_pwe_forward(**kw)
+            finally:
+                for h in hs:
+                    h.remove()
             stats["alt_prefix_calls"] += 1
         return st["alt"][ti]
 
@@ -410,7 +431,9 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             st["cols"] = ko_cols
             st["mode"] = "mask"
             st["cache"] = past_key_values
-            base_cache = vguide_cache(past_key_values) if vguide is not None else past_key_values
+            vg_on = vguide is not None and ("steps" not in vguide or k in vguide["steps"])  # vguide "steps": only
+            # those denoising steps read the guided cache, the rest the plain one
+            base_cache = vguide_cache(past_key_values) if vg_on else past_key_values
             v = call(base_cache)
             stats["keep_only_steps"] += 1
             if dim_keep is not None:  # these action dims come from a second pass that reads only dim_keep's cells
@@ -455,7 +478,11 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 else:
                     st["cols"] = {L: ko_cols[L] | extra[L] if L in extra else ko_cols[L] for L in range(N_LAYERS)}
                     ref = v
-                vi = call(alt_cache(ti, t) if "prefix" in t else past_key_values)
+                if "prefix" in t and "swap" in t:  # only the "swap" cells read the alt prefix KV (e.g. wrist L8-17:
+                    # the velocity-space twin of vguide), every other cell keeps the base KV
+                    vi = call(swap_cache(past_key_values, alt_cache(ti, t), fixed_cols({"mask": t["swap"]})))
+                else:
+                    vi = call(alt_cache(ti, t) if "prefix" in t else past_key_values)
                 d = (ref[..., :dims] - vi[..., :dims]).float()
                 w = torch.full(d.shape[:1], float(t["w"]), device=d.device)
                 if "gate" in t:
