@@ -2682,5 +2682,47 @@
    ],
    "norm": true
   }
+ },
+ "kow8_17_vg_g075": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 0.75,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true
+  }
  }
 }
