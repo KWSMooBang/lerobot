@@ -424,16 +424,16 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             stats["topk_cells"] += float(st["alt"]["topk"].sum())
         return st["alt"]["topk"]
 
-    def swap_cache(base: Any, alt: Any, cols: dict[int, Any]) -> Any:
-        """Copy of `base` whose (layer, column) cells in `cols` hold `alt`'s keys / values."""
+    def swap_cache(base: Any, alt: Any, cols: dict[int, Any], attrs: tuple = ("keys", "values")) -> Any:
+        """Copy of `base` whose (layer, column) cells in `cols` hold `alt`'s `attrs` (keys and / or values)."""
         import copy
 
         out = copy.deepcopy(base)
         for L, c in cols.items():
             m = c[:, None, :, None]  # (B, 1, P, 1)
             lay, src = out.layers[L], alt.layers[L]
-            lay.keys = torch.where(m, src.keys, lay.keys)
-            lay.values = torch.where(m, src.values, lay.values)
+            for at in attrs:
+                setattr(lay, at, torch.where(m, getattr(src, at), getattr(lay, at)))
         stats["swapped_cells"] += float(sum(c.any(-1).float().sum() for c in cols.values()))
         return out
 
@@ -695,7 +695,9 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                     ref = v
                 if "prefix" in t and "swap" in t:  # only the "swap" cells read the alt prefix KV (e.g. wrist L8-17:
                     # the velocity-space twin of vguide), every other cell keeps the base KV
-                    vi = call(swap_cache(past_key_values, alt_cache(ti, t), fixed_cols({"mask": t["swap"]})))
+                    vi = call(swap_cache(past_key_values, alt_cache(ti, t), fixed_cols({"mask": t["swap"]}),
+                                         tuple(t.get("swap_attrs", ("keys", "values")))))  # "swap_attrs": ["values"]
+                    # = the contrast branch keeps K⁺ and reads V⁻ only
                 else:
                     vi = call(alt_cache(ti, t) if "prefix" in t else past_key_values)
                 d = (ref[..., :dims] - vi[..., :dims]).float()
