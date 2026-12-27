@@ -787,6 +787,7 @@ def closed_summary(a: argparse.Namespace) -> None:
     import pandas as pd
 
     rows = []
+    scn = json.loads((OUT / "scenes.json").read_text())
     for j in cl_jobs():
         ep = j["jd"] / "episodes.jsonl"
         if not ep.exists():
@@ -802,17 +803,22 @@ def closed_summary(a: argparse.Namespace) -> None:
             else:  # ID rollout: the object at its training position; the axis points to where OOD would put it
                 xy0 = np.array(json.loads((OUT / "scenes.json").read_text())[str(j["task"])]["xy_clean"])
                 cur, other = xy0, xy0 + np.array(j["dxy"])
+            mrec = next(m for m in scn[str(j["task"])]["moves"] if m["move"] == j["axis_move"])
+            c_xy = cur + np.array(mrec["c"]["c_delta"]) if (mv and mrec.get("c")) else None  # C = OOD + rot90(ID − OOD)
             tc = first_close(act)
-            pull = d_cur = d_oth = None
+            pull = d_cur = d_oth = pull_c = None
             if tc is not None:
                 e = eef[tc - 1, :2]
                 ax = other - cur
                 pull = float(np.dot(e - cur, ax) / np.dot(ax, ax))
                 d_cur, d_oth = float(np.linalg.norm(e - cur)), float(np.linalg.norm(e - other))
+                if c_xy is not None:  # the same projection on the control axis (current position → C)
+                    axc = c_xy - cur
+                    pull_c = float(np.dot(e - cur, axc) / np.dot(axc, axc))
             g = r.get("first_grasp_object")
             rows.append(dict(cond=j["cond"], task=j["task"], move=j["axis_move"], init=r["init_idx"],
                              success=bool(r.get("success")), first_grasp=g, grasp_target=g == j["obj"],
-                             t_close=tc, pull=pull, d_cur=d_cur, d_other=d_oth,
+                             t_close=tc, pull=pull, pull_c=pull_c, d_cur=d_cur, d_other=d_oth,
                              other_approach=(d_oth + 0.03 < d_cur) if tc is not None else None))
     if not rows:
         print("no closed-loop episodes yet")
@@ -821,8 +827,51 @@ def closed_summary(a: argparse.Namespace) -> None:
     df.to_csv(CL_ROOT / "episodes.csv", index=False)
     t = df.groupby("cond").agg(n=("pull", "size"), success=("success", "mean"), grasp_target=("grasp_target", "mean"),
                                pull_med=("pull", "median"), pull_mean=("pull", "mean"),
-                               other_approach=("other_approach", "mean"))
+                               other_approach=("other_approach", "mean"), pull_c_mean=("pull_c", "mean"))
     print(t.round(3).to_string())
+    # paired with base on the same (task, move, init); bootstrap clusters (task, move) then inits (10,000, seed 106)
+    base = df[df.cond == "base"].set_index(["task", "move", "init"])
+    rng = np.random.default_rng(106)
+    out = {}
+    print("\ncond vs base: mean diff [95 % CI] (paired; clusters = task × move) · McNemar for binaries")
+    for c in [x for x in ["id_all", "img", "cam1", "cam2", "text", "t_cam1", "t_all", "c_cam1"] if x in set(df.cond)]:
+        d = df[df.cond == c].set_index(["task", "move", "init"])
+        keys = sorted(set(d.index) & set(base.index))
+        res = {"n": len(keys)}
+        for m in ("pull", "pull_c", "other_approach", "grasp_target", "success"):
+            x = d.loc[keys, m].astype(float)
+            y = base.loc[keys, m].astype(float)
+            ok = ~(x.isna() | y.isna())
+            dd = (x - y)[ok]
+            if not len(dd):
+                continue
+            cl: dict = {}
+            for k, v in dd.items():
+                cl.setdefault(k[:2], []).append(v)
+            groups = [np.array(v) for v in cl.values()]
+            bs = []
+            for _ in range(10000):
+                pick = rng.integers(0, len(groups), len(groups))
+                tot = cnt = 0
+                for g in pick:
+                    s_ = groups[g][rng.integers(0, len(groups[g]), len(groups[g]))]
+                    tot += s_.sum()
+                    cnt += len(s_)
+                bs.append(tot / cnt)
+            r = {"base": float(y[ok].mean()), "cond": float(x[ok].mean()), "diff": float(dd.mean()),
+                 "ci": [float(np.percentile(bs, 2.5)), float(np.percentile(bs, 97.5))], "n": int(ok.sum())}
+            if m in ("other_approach", "grasp_target", "success"):
+                from math import comb
+                b_ = int(((x[ok] == 1) & (y[ok] == 0)).sum())
+                c_ = int(((x[ok] == 0) & (y[ok] == 1)).sum())
+                r["mcnemar_p"] = 1.0 if b_ + c_ == 0 else min(1.0, 2 * sum(comb(b_ + c_, i) for i in range(min(b_, c_) + 1)) / 2 ** (b_ + c_))
+                r["discordant"] = [b_, c_]
+            res[m] = r
+        out[c] = res
+        print(c, " · ".join(f"{m} {v['cond']:.3f} vs {v['base']:.3f} ({v['diff']:+.3f} [{v['ci'][0]:+.3f}, {v['ci'][1]:+.3f}]"
+                            + (f", p {v['mcnemar_p']:.3g}" if "mcnemar_p" in v else "") + ")"
+                            for m, v in res.items() if m != "n"))
+    (CL_ROOT / "closed_stats.json").write_text(json.dumps(out, indent=1))
 
 
 def e_sim(env: Any) -> Any:

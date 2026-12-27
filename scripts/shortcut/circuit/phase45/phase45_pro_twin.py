@@ -493,6 +493,17 @@ def ep_row(r: dict, sc: dict, jd: Path) -> dict:
            "fc_t": r.get("first_close_t")}
     row["reach"] = row["fc"] == "target"
     z = np.load(jd / r["steps_file"])
+    # where the gripper closed (the class above is only the nearest object, also when the close is on empty table):
+    # EE xy at the first close vs the training place (the partner's PRO place) and the target's PRO place
+    tc = row["fc_t"]
+    if tc:
+        e = z["eef_pos"][min(tc, len(z["eef_pos"])) - 1, :2]
+        tr = np.array(sc["train_xy"])
+        tg = np.array(sc["pro"][str(r["init_idx"])][sc["target"]])
+        row["d_train"], row["d_target"] = float(np.linalg.norm(e - tr)), float(np.linalg.norm(e - tg))
+        row["train_app"] = row["d_train"] + 0.03 < row["d_target"]  # T106 / masking-session margin
+        row["near_train"] = row["d_train"] < 0.05
+        row["near_target"] = row["d_target"] < 0.05
     for cam, short in (("robot0_eye_in_hand", "w"), ("agentview", "a")):
         k = f"vis:{sc['target']}@{cam}"
         if k in z.files:
@@ -565,12 +576,23 @@ def summary(a: argparse.Namespace) -> None:
                           "ci": [100 * lo, 100 * hi], "gain": gain, "loss": loss, "p": mcn(gain, loss)}
             fcs = [eps[k]["fc"] for k in keys]
             res["fc"] = {f: 100 * fcs.count(f) / len(fcs) for f in ("target", "partner", "other", "fixture", "none")}
+            for m in ("train_app", "near_train", "near_target"):
+                v = [float(eps[k][m]) for k in keys if eps[k].get(m) is not None]
+                vb = [float(by[base][k][m]) for k in keys if eps[k].get(m) is not None and by[base][k].get(m) is not None]
+                res[m] = 100 * float(np.mean(v)) if v else None
+                res[m + "_base"] = 100 * float(np.mean(vb)) if vb else None
+            res["fc_other_at_train"] = (100 * float(np.mean([eps[k].get("near_train", False) for k in keys
+                                                             if eps[k]["fc"] == "other"]))
+                                        if any(eps[k]["fc"] == "other" for k in keys) else None)
             cos = [eps[k].get("cos_mid") for k in keys if eps[k].get("cos_mid") is not None]
             res["cos_mid"] = float(np.mean(cos)) if cos else None
             out[f"{stage}/{c}"] = res
             print(f"{stage:5s} {c:9s} n={res['n']:3d} succ {res['succ']['rate']:5.1f} ({res['succ']['diff_pp']:+5.1f} "
                   f"[{res['succ']['ci'][0]:+.1f}, {res['succ']['ci'][1]:+.1f}]) reach {res['reach']['rate']:5.1f} "
-                  f"({res['reach']['diff_pp']:+5.1f}) partner {res['fc']['partner']:5.1f}"
+                  f"({res['reach']['diff_pp']:+5.1f}) partner {res['fc']['partner']:5.1f} other {res['fc']['other']:5.1f} "
+                  f"train_app {res['train_app'] if res['train_app'] is not None else float('nan'):5.1f} "
+                  f"near_train {res['near_train'] if res['near_train'] is not None else float('nan'):5.1f} "
+                  f"near_tgt {res['near_target'] if res['near_target'] is not None else float('nan'):5.1f}"
                   + (f" cos {res['cos_mid']:.3f}" if res["cos_mid"] is not None else ""), flush=True)
     (OUT / "summary.json").write_text(json.dumps(out, indent=1))
 
