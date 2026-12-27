@@ -65,7 +65,9 @@ import torch
 from ko_hooks import REGIONS, region_masks
 
 N_LAYERS = 18
-EXTRA_REGIONS = ("all", "name", "bos")
+EXTRA_REGIONS = ("all", "name", "bos", "content")
+# "content": the instruction tokens minus pure function words (dual-view spec 2.2; spatial words / verbs stay in)
+FUNCTION_WORDS = {"the", "a", "an", "and", "it", "of", "to"}
 # PSG's name rule (github.com/QZhang2111/psg psg/name_rule.py, REVISION name-rule-2): the name = every noun phrase.
 CLOSED_CLASS = {
     "and", "in", "on", "into", "onto", "to", "of", "it", "inside", "next", "from", "between", "at", "with", "under",
@@ -100,6 +102,19 @@ def noun_phrases(instruction: str) -> list[str]:
             found.append(" ".join(phrase))
         i = j
     return found
+
+
+def content_mask(instr: Any, tk: Any, tokens: Any, masks: Any, plen: int) -> Any:
+    """(B, P) bool: the instruction tokens (region "instr": no <bos>, no newline) whose text is not a function word."""
+    b, lt = tokens.shape
+    out = instr.clone().cpu()
+    off = plen - lt
+    for i in range(b):
+        n = int(masks[i].sum())
+        for j in range(n):
+            if out[i, off + j] and tk.decode([int(tokens[i, j])]).strip().lower() in FUNCTION_WORDS:
+                out[i, off + j] = False
+    return out
 
 
 def name_mask(tk: Any, tokens: Any, masks: Any, plen: int) -> Any:
@@ -188,6 +203,13 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # pass reads a cache whose region values on those layers are V⁺ + γ (V⁺ − V⁻) (V⁻ = the alt prefix with the
     # prefix blocks), rescaled per token to ‖V⁺‖ if "norm" (KV-value guidance, one expert pass)
     vguide = spec.get("vguide")
+    if vguide is not None and vguide.get("ortho"):
+        assert not vguide.get("norm", True), "vguide ortho is used without the norm rescale (set norm false)"
+    # "front_topk": {"k": 32, "layers": [8..17], "prefix": [...], "region": "cam1"} (with keep_only): per sample, the
+    # k region tokens with the largest mean over those layers of ‖V⁺ − V⁻‖ (V⁻ = the prefix-edited pass) are added
+    # to the expert's kept cells on those layers (dual-view spec idea 1; chosen once per sample_actions call)
+    front_topk = spec.get("front_topk")
+    assert front_topk is None or keep_only is not None, "front_topk needs keep_only"
     # "l7res": {"prefix": [...], "gamma": γ, "layer": 7, "rows": "img", "norm": true}: in-stream residual guidance,
     # see l7res_cache (the keep-only base reads its cache; vguide, if any, edits on top of it)
     l7res = spec.get("l7res")
@@ -280,9 +302,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
 
     def alt_cache(ti: Any, t: dict) -> Any:
         """Prefix KV cache with the term's (rows → cols) edits; one per sample_actions call."""
-        if ti not in st["alt"]:
-            st["alt"][ti] = run_prefix(t["prefix"])
-        return st["alt"][ti]
+        key = "pfx:" + json.dumps(t["prefix"], sort_keys=True)  # same edits → same cache (one VLM pass per pattern)
+        if key not in st["alt"]:
+            st["alt"][key] = run_prefix(t["prefix"])
+        return st["alt"][key]
 
     def l7res_cache() -> Any:
         """In-stream residual guidance: h⁻ = the "layer" (7) output of a prefix pass with l7res's prefix edits (e.g.
@@ -352,7 +375,11 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                     if isinstance(gam, float) and gam == 0.0:
                         continue
                     xp, xm = getattr(out.layers[L], attr), getattr(alt.layers[L], attr)
-                    xh = xp.float() + gam * (xp.float() - xm.float())
+                    dx = xp.float() - xm.float()
+                    if g.get("ortho"):  # drop the part of Δ parallel to X⁺ (massive-activation axis), no rescale
+                        xpf = xp.float()
+                        dx = dx - (dx * xpf).sum(-1, keepdim=True) / (xpf.pow(2).sum(-1, keepdim=True) + 1e-6) * xpf
+                    xh = xp.float() + gam * dx
                     if g.get("norm", True):
                         xh = xh * xp.float().norm(dim=-1, keepdim=True) / (xh.norm(dim=-1, keepdim=True) + 1e-6)
                     setattr(out.layers[L], attr, torch.where(col, xh.to(xp.dtype), xp))
@@ -378,6 +405,25 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             stats["vguide_builds"] += 1
         return st["alt"]["vg"]
 
+    def topk_cols(plain: Any) -> Any:
+        """(B, P) bool: front_topk's chosen tokens, once per sample_actions call."""
+        if "topk" not in st["alt"]:
+            g = front_topk
+            alt = alt_cache(-2, {"prefix": g["prefix"]})
+            reg = st["reg"][g.get("region", "cam1")]
+            ls = g.get("layers", list(range(8, 18)))
+            sc = 0.0
+            for L in ls:
+                vp, vm = plain.layers[L].values.float(), alt.layers[L].values.float()  # (B, Hkv, P, D)
+                sc = sc + (vp - vm).norm(dim=-1).mean(1) / len(ls)  # (B, P)
+            sc = sc.masked_fill(~reg, float("-inf"))
+            k = min(int(g["k"]), int(reg.sum(-1).min()))
+            idx = sc.topk(k, dim=-1).indices
+            st["alt"]["topk"] = torch.zeros_like(reg).scatter_(1, idx, True) & reg
+            stats["topk_builds"] += 1
+            stats["topk_cells"] += float(st["alt"]["topk"].sum())
+        return st["alt"]["topk"]
+
     def swap_cache(base: Any, alt: Any, cols: dict[int, Any]) -> Any:
         """Copy of `base` whose (layer, column) cells in `cols` hold `alt`'s keys / values."""
         import copy
@@ -402,6 +448,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         first = txt.float().argmax(-1)
         st["reg"]["bos"] = torch.zeros_like(txt).scatter_(1, first[:, None], True) & txt.any(-1, keepdim=True)
         st["reg"]["name"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1]).to(pad.device) & pad.bool()
+        st["reg"]["content"] = content_mask(st["reg"]["instr"], tk, tokens.cpu(), masks.cpu(),
+                                            pad.shape[1]).to(pad.device) & pad.bool()
         stats["name_found"] += float(st["reg"]["name"].any(-1).sum())
         st["P"] = pad.shape[1]
         st["k"] = 0
@@ -587,6 +635,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             st["k"] += 1
             kept = fixed_cols({"mask": keep_only})
             allc = st["reg"]["all"]
+            if front_topk is not None and int(front_topk["k"]) > 0:
+                tk_cols = topk_cols(past_key_values)
+                for L in front_topk.get("layers", list(range(8, 18))):
+                    kept[L] = kept[L] | tk_cols if L in kept else tk_cols
             ko_cols = {L: allc & ~kept[L] if L in kept else allc for L in range(N_LAYERS)}
             st["cols"] = ko_cols
             st["mode"] = "mask"
@@ -664,6 +716,11 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                     u = u * vn.norm(dim=-1, keepdim=True) / (u.norm(dim=-1, keepdim=True) + 1e-8)
                 else:
                     u = vb + w[:, None, None] * d
+                if "cap" in t:  # speed cap: per action row, ‖u‖ ≤ cap · ‖v_ref‖ on the guided dims (direction kept)
+                    rn = ref[..., :dims].float().norm(dim=-1, keepdim=True)
+                    sc = (float(t["cap"]) * rn / (u.norm(dim=-1, keepdim=True) + 1e-6)).clamp(max=1.0)
+                    stats["cap_on"] += float((sc < 1).float().mean())
+                    u = u * sc
                 out[..., :dims] = u.to(out.dtype)
                 stats["guided_terms"] += 1
                 stats["dv_norm"] += float(d.norm(dim=-1).mean())
