@@ -4951,5 +4951,84 @@
     "clip": 2.0
    }
   }
+ },
+ "kow_zero": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "keep_zero": true
+ },
+ "kow_vg_g075_zero": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 0.75,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true
+  },
+  "keep_zero": true
  }
 }

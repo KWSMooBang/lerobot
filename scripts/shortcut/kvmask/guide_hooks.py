@@ -125,7 +125,7 @@ def name_mask(tk: Any, tokens: Any, masks: Any, plen: int) -> Any:
     return out
 
 
-_ZERO_STATE: dict[str, Any] = {"st": None}
+_ZERO_STATE: dict[str, Any] = {"st": None, "ecfg": None}
 
 
 def _register_zero_reads() -> None:
@@ -141,7 +141,8 @@ def _register_zero_reads() -> None:
         if attention_mask is not None:
             w = w + attention_mask
         w = torch.nn.functional.softmax(w, dim=-1, dtype=torch.float32)
-        z = (_ZERO_STATE["st"] or {}).get("zops", {}).get(module.layer_idx)
+        st = _ZERO_STATE["st"] or {}
+        z = st.get("ezops" if module.config is _ZERO_STATE.get("ecfg") else "zops", {}).get(module.layer_idx)
         if z is not None:
             w = w.masked_fill(z[:, None, : w.shape[-2], : w.shape[-1]], 0.0)
         w = w.to(query.dtype)
@@ -201,9 +202,15 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     dim_keep = spec.get("dim_keep")
     # "mass_swap": "A" | "B" (with keep_only = both images): attention-mass controls, see mass_swap_mask
     mass_swap = spec.get("mass_swap")
+    # "keep_zero": true (with keep_only): the expert's reads of the masked prefix columns are removed WITHOUT
+    # renormalising — the softmax runs over every column as usual, then those probabilities are set to 0 (the kept
+    # columns keep the mass they had in the full read; each action row's prefix + suffix weights sum to < 1)
+    keep_zero = bool(spec.get("keep_zero"))
+    assert not (keep_zero and (keep_only is None or mass_swap is not None)), "keep_zero needs keep_only, no mass_swap"
     dims = int(spec.get("dims", 6))
-    st: dict[str, Any] = {"k": 0, "mode": None, "off": False, "ebias_flux": {}, "zops": {}}
+    st: dict[str, Any] = {"k": 0, "mode": None, "off": False, "ebias_flux": {}, "zops": {}, "ezops": {}}
     _ZERO_STATE["st"] = st
+    _ZERO_STATE["ecfg"] = expert[0].self_attn.config
     stats: dict[str, float] = defaultdict(float)
     orig_embed, orig_denoise = model.embed_prefix, model.denoise_step
     pwe = model.paligemma_with_expert
@@ -468,12 +475,20 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 return None
             cols = st.get("cols", {}).get(L) if st["mode"] == "mask" else None
             if cols is None:
+                if keep_zero:  # the expert layers share one config: never leave a stale "sc_zero_reads" on
+                    m.config._attn_implementation = "eager"
                 return None
             am = kwargs["attention_mask"].clone()
             P = st["P"]
-            am[..., :P] = torch.where(cols[:, None, None, :], torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE,
-                                                                               dtype=am.dtype, device=am.device),
-                                      am[..., :P])
+            if keep_zero:  # denoise_step resets the expert to "eager" each call; switch it here, per layer
+                z = torch.zeros(am.shape[0], 1, am.shape[-1], dtype=torch.bool, device=am.device)
+                z[:, 0, :P] = cols
+                st["ezops"][L] = z
+                m.config._attn_implementation = "sc_zero_reads"
+                stats["keep_zero_layers"] += 1
+            else:
+                neg = torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE, dtype=am.dtype, device=am.device)
+                am[..., :P] = torch.where(cols[:, None, None, :], neg, am[..., :P])
             eb = expert_bias(L)
             if eb is not None:  # additive logit biases (flux / logit_bias) on prefix columns
                 am = am.float()
