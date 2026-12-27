@@ -4322,5 +4322,56 @@
     "w": 0.5
    }
   ]
+ },
+ "kow_vg_g075_norenorm": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr",
+     "zero": true
+    }
+   ],
+   "gamma": 0.75,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true
+  }
  }
 }

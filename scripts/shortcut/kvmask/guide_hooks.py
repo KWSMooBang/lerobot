@@ -125,6 +125,31 @@ def name_mask(tk: Any, tokens: Any, masks: Any, plen: int) -> Any:
     return out
 
 
+_ZERO_STATE: dict[str, Any] = {"st": None}
+
+
+def _register_zero_reads() -> None:
+    """Attention implementation "sc_zero_reads" (eager, then the (row, col) probabilities of the active guide's
+    st["zops"][layer] (B, Q, K) bool set to 0 after the softmax, no renormalisation)."""
+    from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
+    from transformers.models.gemma.modeling_gemma import repeat_kv
+
+    def zero_reads(module: Any, query: Any, key: Any, value: Any, attention_mask: Any, scaling: float,
+                   dropout: float = 0.0, **kw: Any) -> Any:
+        ks, vs = repeat_kv(key, module.num_key_value_groups), repeat_kv(value, module.num_key_value_groups)
+        w = torch.matmul(query, ks.transpose(2, 3)) * scaling
+        if attention_mask is not None:
+            w = w + attention_mask
+        w = torch.nn.functional.softmax(w, dim=-1, dtype=torch.float32)
+        z = (_ZERO_STATE["st"] or {}).get("zops", {}).get(module.layer_idx)
+        if z is not None:
+            w = w.masked_fill(z[:, None, : w.shape[-2], : w.shape[-1]], 0.0)
+        w = w.to(query.dtype)
+        return torch.matmul(w, vs).transpose(1, 2).contiguous(), w
+
+    ALL_ATTENTION_FUNCTIONS.register("sc_zero_reads", zero_reads)
+
+
 def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     from common import load_tokenizer
     from lerobot.policies.common.vla_utils import OPENPI_ATTENTION_MASK_VALUE
@@ -132,6 +157,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     model = policy.model
     expert = model.paligemma_with_expert.gemma_expert.model.layers
     vlm_layers = model.paligemma_with_expert.paligemma.model.language_model.layers
+    assert vlm_layers[0].self_attn.config is not expert[0].self_attn.config, "VLM / expert share an attention config"
+    _register_zero_reads()
     tk = load_tokenizer()
     terms = [dict(t) for t in spec.get("terms", [])]
     cag = spec.get("cag")
@@ -175,7 +202,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # "mass_swap": "A" | "B" (with keep_only = both images): attention-mass controls, see mass_swap_mask
     mass_swap = spec.get("mass_swap")
     dims = int(spec.get("dims", 6))
-    st: dict[str, Any] = {"k": 0, "mode": None, "off": False, "ebias_flux": {}}
+    st: dict[str, Any] = {"k": 0, "mode": None, "off": False, "ebias_flux": {}, "zops": {}}
+    _ZERO_STATE["st"] = st
     stats: dict[str, float] = defaultdict(float)
     orig_embed, orig_denoise = model.embed_prefix, model.denoise_step
     pwe = model.paligemma_with_expert
@@ -199,9 +227,14 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         neg = torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE, dtype=am.dtype, device=am.device)
         blk = torch.zeros(am.shape[0], am.shape[-2], am.shape[-1], dtype=torch.bool, device=am.device)
         lops: dict[int, list] = defaultdict(list)
+        zops: dict[int, Any] = {}
         for c in prefix:
             b = st["reg"][c["rows"]][:, :, None] & st["reg"][c["cols"]][:, None, :]
-            if "bias" in c:
+            if c.get("zero"):  # remove those reads WITHOUT renormalising: the softmax is taken as usual, then the
+                # (row, col) probabilities are set to 0 (the row's other weights keep their values, sum < 1)
+                for L in c.get("layers", range(N_LAYERS)):
+                    zops[L] = zops[L] | b if L in zops else b
+            elif "bias" in c:
                 for L in c.get("layers", range(N_LAYERS)):
                     lops[L].append((b, float(c["bias"])))
             elif "layers" in c:
@@ -222,12 +255,19 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             hs.append(vlm_layers[L].self_attn.register_forward_pre_hook(lhook, with_kwargs=True))
         for L, f in (fwd or {}).items():
             hs.append(vlm_layers[L].register_forward_hook(f))
+        lm_cfg = vlm_layers[0].self_attn.config
+        impl = lm_cfg._attn_implementation
+        if zops:
+            st["zops"] = zops
+            lm_cfg._attn_implementation = "sc_zero_reads"
         try:
             with torch.inference_mode():
                 _, cache = orig_pwe_forward(**kw)
         finally:
             for h in hs:
                 h.remove()
+            lm_cfg._attn_implementation = impl
+            st["zops"] = {}
         stats["alt_prefix_calls"] += 1
         return cache
 
