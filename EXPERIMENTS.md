@@ -552,6 +552,27 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 - closed-loop (30 follow 쌍 × 10 episode, 기준선 B 0.96; closed/patch/r1): vl 전부 · 16층 지시문 단어 · step 3 만 모두 B 0.90–0.97 (A 0), step 0–1 만 B 0 · A 0.97, vl 텍스트 영역 B 0.55–0.60, vl 이미지 영역 B 0.00–0.04 (A 0.63–0.91). → open-loop 결론이 closed-loop 에서도 그대로.
 **판단**: keep (open-loop) — 지시문 정보의 이동은 LLM 이 아니라 그 뒤 vl self-attention 에서 일어나고, DiT 는 지시문 단어를 직접 읽는 길이 주, 이미지 토큰으로 옮겨진 정보가 보조. denoising 은 마지막 step 결정. next: closed-loop 기준선 · 영역 patch.
 
+## T107 circuit tracing 45단계: LIBERO-PRO Position Object 실제 실패의 closed-loop twin patching — 고치는 정보와 옮기는 정보는 손목 KV 에 있음, agentview · text KV 는 대조와 같음 (공식 pi05_libero, VGI-104 GPU 6 · 7, 2026-12-28)
+- VLA-eval 세션 brief 의 실험 (1) (`MI_BRIEF_ABG_twin.md`), 사람 결정: GPU 6·7, "seed 17로 재현된 실패만", donor (b) "추천대로" (PP-O 는 target ↔ partner 순수 swap 이라 brief 의 (b) 가 (a) 와 같아 partner 를 보이는 빈 곳으로 옮긴 twin 으로 바꿈).
+- 선별: seed 17 base 를 PP-O 0–49 에 다시 돌려 VLA-eval seed 7 과 init 별 paired 비교: 성공 16.6 vs 18.0 % (−1.4 pp [−5.2, +1.4], McNemar 0.32), reach 20.0 vs 21.2 %, partner 첫 close 69.4 vs 68.4 %. S 135 (두 seed 모두 non-target 첫 close 실패, 과제당 ≤ 15), R 83 (partner 를 PARK 로 치운 장면의 성공). 평가 seed 27, 첫 close 전 query 만 patch.
+- sufficiency (reach, base 6.7 %): 상한 ceil_a 43.0 · ceil_b 37.8 % (t2–t5 는 상한도 0), 손목 V L8–17 19.3 / 17.8 % (상한 대비 0.35, partner 집기 78.5 → 30.4 %, Holm p ≤ 0.003), 손목 K 0, 손목 K+V 전층 0.69 / 0.88, agentview V 0.04 / 0.00, text 0.06 / 0.07, 무작위 방향 0.06 / −0.05, 다른 과제 donor 0.25 / 0.29 (Holm n.s.), prefix 전체 0.88.
+- harm (성공 74.7 %): 손목 V L8–17 −22.9 pp [−40.6, −5.4] (빈 학습 위치 close 0 → 28.9 %), agentview K+V L8–17 0.0, text K+V −2.4.
+- 결과: /outputs/VLA-MI/circuit_tracing/phase45_pro_twin/README.md. 스크립트 circuit/phase45/phase45_pro_twin.py (+ run_eval.py SC_SCENE · SC_MOVE / SC_TWIN place · --init-list · first close · SC_VIS, patch_hooks ever_closed · log_cos).
+
+**판단**: keep — OOD 실패를 고치는 정보와 옮기는 정보 모두 손목 토큰 KV 에 있고 (V L8–17 은 일부, 전층 K+V 는 대부분), agentview · text KV 는 무작위 대조와 구별 안 됨. brief 의 harm 가설 (agentview / text KV 가 실패 재현) 은 기각. 다만 실패의 절반가량은 방해물을 치워도 남음 (상한 reach 38–43 %, 치운 장면에서도 42–50 % 가 빈 학습 위치 쪽) — 손목 V L8–17 은 방해물 정보는 지우지만 학습 위치 쪽 경향은 남김.
+
+## T106 circuit tracing 44단계: closed-loop 에서 agentview KV 만으로는 학습 위치로 가는 행동이 안 바뀜, 손목 KV 는 prefix 전체와 같음 (공식 pi05_libero, VGI-104 GPU 1, 2026-12-27–28)
+- VLA-paper 세션 요청 "agentview KV 가 학습 배치의 절대 위치 prior 를 실어 나른다" 의 sufficiency. LIBERO-Object target 하나를 14 / 21 cm 옮김 (물리 이동 · 렌더 twin, settle 오차 ≤ 0.93 mm, twin bit-exact).
+- open-loop (88 ep): OOD → ID proj agentview 0.208 [0.172, 0.251] (8층 이후), 손목 0.864, image 0.976, text 0.038; agentview 입력만 ID 0.412 (agentview KV 로 0.200, 손목 KV 로 0.198); C 대조 agentview 자기 축 0.224, ID 축 0.049; 반대 방향 agentview 0.079.
+- closed-loop (21 cm, 17 이동 × init 10–14 × 6 조건, 510 ep): base 성공 0 %, 학습 위치 접근 69.4 %; 손목 KV (ID) · prefix 전체 100 % (+30.6 pp, p 3e−8); agentview KV (ID) 67.1 % (−2.4 pp [−12.9, +7.1]); agentview 입력만 ID 92.9 % (+23.5 pp [+7.1, +42.4]); C 장면 agentview KV 는 C 쪽으로 안 끎 (pull_c +0.01).
+- 결과: /outputs/VLA-MI/circuit_tracing/phase44_posprior/README.md. 스크립트 circuit/phase44/phase44_posprior.py.
+
+**판단**: keep — closed-loop 에서 가설 지지 안 됨. 위치 정보가 action 에 닿는 길은 손목 KV, agentview 입력은 손목 등 다른 토큰을 거쳐 영향. 학습 위치 쪽 편향은 base 에 이미 있음. 21 cm 는 base 성공 0 % 라 성공 회복은 못 봄.
+
+## paper_eval A · B · G (VLA-eval brief, 2026-12-27–28)
+- B 첫 상호작용 분류 (Reach 규칙 기준, fixture 는 bddl 에서) · G paired McNemar + Holm + task→init bootstrap: `paper_eval/abg_tables.py`, 결과 /outputs/VLA-MI/paper_eval/ (README.md), commit 7dee74c6.
+- A 계산량 · 지연: `paper_eval/latency.py`, 완전히 빈 GPU7 (RTX PRO 6000 Blackwell Max-Q) 에서 batch 1 · 같은 PP-O 관측 · 100 query × 2 라운드, policy server 와 같은 hook 경로. 모델 ms (π0.5 대비): π0.5 156.6 · ko_wall 175.6 (×1.12) · Write-Back 192.9 (×1.23) · kow_vg_g075 200.6 (×1.28) · ContrastFlow 293.6 (×1.87) · CAG 315.8 (×2.02) · PSG 448.7 (×2.87); expert pass 10 · 10 · 10 · 10 · 19 · 20 · 30, VLM prefix 1 · 1 · 2 · 2 · 2 · 2 · 2; peak 8.87–8.92 GiB.
+
 ## T104 circuit tracing 42단계: 지시문은 텍스트에서 손목 토큰으로 바로 감 (4–7층 중심), agentview 경유는 손목 표현의 9–13% · action 몫 2–5% (open-loop, 공식 pi05_libero, VGI-104 GPU 6, 2026-12-25)
 
 - 사람 질문: "text 정보가 바로 wrist로 전달되는지, 아니면 text→agentview→wrist로 … modality 사이 attention을 끊어보면서". Goal goal20 20 쌍 · Object follow 10 · shortcut 11 쌍, 잡기 전 호출 쌍마다 10 frame, 지시문 a / b 같은 이미지.

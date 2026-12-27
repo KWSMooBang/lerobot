@@ -594,6 +594,26 @@ def summary(a: argparse.Namespace) -> None:
                   f"near_train {res['near_train'] if res['near_train'] is not None else float('nan'):5.1f} "
                   f"near_tgt {res['near_target'] if res['near_target'] is not None else float('nan'):5.1f}"
                   + (f" cos {res['cos_mid']:.3f}" if res["cos_mid"] is not None else ""), flush=True)
+    # Holm over the conditions of a stage, per metric (exact McNemar p vs the stage's base)
+    for stage, base in (("suff", "base"), ("harm", "h_base")):
+        for m in ("succ", "reach"):
+            ks = sorted((k for k in out if k.startswith(stage + "/") and not k.endswith("/" + base)),
+                        key=lambda k: out[k][m]["p"])
+            run_max = 0.0
+            for i, k in enumerate(ks):
+                run_max = max(run_max, min(1.0, (len(ks) - i) * out[k][m]["p"]))
+                out[k][m]["p_holm"] = run_max
+    # per task (episode counts), the main conditions
+    per_task: dict = {}
+    for r in rows:
+        if r["stage"] in ("suff", "harm"):
+            d = per_task.setdefault(f"{r['stage']}/{r['cond']}", {}).setdefault(str(r["task"]), {"n": 0, "succ": 0, "reach": 0,
+                                                                                                "near_train": 0})
+            d["n"] += 1
+            d["succ"] += int(r["succ"])
+            d["reach"] += int(r["reach"])
+            d["near_train"] += int(bool(r.get("near_train")))
+    (OUT / "per_task.json").write_text(json.dumps(per_task, indent=1))
     (OUT / "summary.json").write_text(json.dumps(out, indent=1))
 
 
