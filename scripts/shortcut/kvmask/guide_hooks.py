@@ -65,7 +65,8 @@ import torch
 from ko_hooks import REGIONS, region_masks
 
 N_LAYERS = 18
-EXTRA_REGIONS = ("all", "name", "bos", "content")
+EXTRA_REGIONS = ("all", "name", "bos", "content", "target")
+# "target": the tokens of the instruction's FIRST noun phrase (the manipulated object: "alphabet soup", "black bowl")
 # "content": the instruction tokens minus pure function words (dual-view spec 2.2; spatial words / verbs stay in)
 FUNCTION_WORDS = {"the", "a", "an", "and", "it", "of", "to"}
 # PSG's name rule (github.com/QZhang2111/psg psg/name_rule.py, REVISION name-rule-2): the name = every noun phrase.
@@ -117,8 +118,9 @@ def content_mask(instr: Any, tk: Any, tokens: Any, masks: Any, plen: int) -> Any
     return out
 
 
-def name_mask(tk: Any, tokens: Any, masks: Any, plen: int) -> Any:
-    """(B, P) bool: prefix positions of the instruction's noun-phrase tokens (PSG's N), phrases matched left to right."""
+def name_mask(tk: Any, tokens: Any, masks: Any, plen: int, first_only: bool = False) -> Any:
+    """(B, P) bool: prefix positions of the instruction's noun-phrase tokens (PSG's N), phrases matched left to right
+    (first_only: the first phrase only = the target object)."""
     b, lt = tokens.shape
     out = torch.zeros((b, plen), dtype=torch.bool)
     off = plen - lt
@@ -128,7 +130,7 @@ def name_mask(tk: Any, tokens: Any, masks: Any, plen: int) -> Any:
         low = text.lower()
         offs = tk(text, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
         cursor = 0
-        for ph in noun_phrases(text):
+        for ph in noun_phrases(text)[: 1 if first_only else None]:
             lo = low.find(ph, cursor)
             if lo < 0:
                 continue
@@ -448,6 +450,9 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         first = txt.float().argmax(-1)
         st["reg"]["bos"] = torch.zeros_like(txt).scatter_(1, first[:, None], True) & txt.any(-1, keepdim=True)
         st["reg"]["name"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1]).to(pad.device) & pad.bool()
+        st["reg"]["target"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1], first_only=True).to(
+            pad.device) & pad.bool()
+        stats["target_found"] += float(st["reg"]["target"].any(-1).sum())
         st["reg"]["content"] = content_mask(st["reg"]["instr"], tk, tokens.cpu(), masks.cpu(),
                                             pad.shape[1]).to(pad.device) & pad.bool()
         stats["name_found"] += float(st["reg"]["name"].any(-1).sum())
