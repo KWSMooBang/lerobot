@@ -33,6 +33,14 @@ def _use_nvidia_egl() -> None:
 def make_env(scene: str = "D", use_egl: bool = True) -> Any:
     """PlayTableSimEnv with RLinf's render config; `scene` A/B/C/D swaps the table layout."""
     _use_nvidia_egl()
+    if use_egl and "EGL_VISIBLE_DEVICES" not in os.environ:  # T105: pybullet's EGL plugin renders on EGL device 0
+        import sys  # unless told otherwise, and EGL device order != GPU order: pin the CUDA-visible GPU
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import egl_device
+
+        if (egl := egl_device.visible_gpu_egl_index()) is not None:
+            os.environ["EGL_VISIBLE_DEVICES"] = str(egl)
     import hydra
     from omegaconf import OmegaConf
 

@@ -177,8 +177,23 @@ class Problem:
         sec[1:] = words
 
     def _typed(self, key: str) -> dict[str, str]:
+        """{name: type} of a typed list; BDDL allows several names before one type ("plate_1 plate_2 - plate")."""
         items = self.section(key)[1:]
-        return {items[i]: items[i + 2] for i in range(0, len(items), 3)}
+        out: dict[str, str] = {}
+        names: list[str] = []
+        i = 0
+        while i < len(items):
+            if items[i] == "-":
+                for n in names:
+                    out[n] = items[i + 1]
+                names = []
+                i += 2
+            else:
+                names.append(items[i])
+                i += 1
+        if names:
+            raise ValueError(f"{key}: names without a type: {names}")
+        return out
 
     @property
     def objects(self) -> dict[str, str]:

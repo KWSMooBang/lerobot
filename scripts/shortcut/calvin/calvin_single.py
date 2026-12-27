@@ -62,6 +62,9 @@ def run_episode(pol: Any, env: Any, oracle: Any, cond_name: str, text: str, trac
         if frames is not None:
             frames.append(static)
         if not plan:
+            if (ph := sys.modules.get("patch_hooks")) is not None:  # T105: per-episode resample choice, "when"
+                ph.CALL_STATE.update(step=step, init=trial, grasped=bool(cc.grasped(env)) if hasattr(cc, "grasped")
+                                     else False)
             g = torch.Generator().manual_seed(COND_SEED[cond_name] * 10**6 + trial * 10**3 + n_chunk)
             noise = torch.randn(1, CHUNK, 32, generator=g)
             plan = list(pol.act(static, wrist, text, noise=noise)[0])
@@ -101,14 +104,15 @@ def run(a: argparse.Namespace) -> None:
         import subprocess  # nosec
 
         with ExitStack() as stack:
-            cc.gpu_lock(stack, a.gpu)
+            if not a.no_lock:
+                cc.gpu_lock(stack, a.gpu)
             procs = [subprocess.Popen([sys.executable, __file__, *sys.argv[1:], "--worker", str(w)])  # nosec
                      for w in range(a.workers)]
             codes = [p.wait() for p in procs]
         print(f"[single] workers exit {codes}", flush=True)
         return
     with ExitStack() as stack:
-        if a.worker < 0:
+        if a.worker < 0 and not a.no_lock:
             cc.gpu_lock(stack, a.gpu)
         from calvin_policy import CalvinPi05
 
@@ -121,9 +125,10 @@ def run(a: argparse.Namespace) -> None:
                 continue
             path = out / f"{job['id']}.jsonl"
             have = {json.loads(x)["trial"] for x in path.open()} if path.exists() else set()
-            if len(have) >= a.trials:
+            want = set(range(a.trial_start, a.trial_start + a.trials))  # T105: held-out trials 10–19
+            if want <= have:
                 continue
-            if job.get("patch") != patched:  # SC_PATCH-style spec (patch_hooks), attached per job
+            if job.get("patch") or job.get("patch") != patched:  # SC_PATCH-style spec, attached afresh per job
                 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "circuit"))
                 import patch_hooks
 
@@ -133,10 +138,10 @@ def run(a: argparse.Namespace) -> None:
                     patch_hooks.attach_patch(pol.policy, job["patch"])
                 patched = job.get("patch")
             t0 = time.time()
-            for trial in range(a.trials):
+            for trial in sorted(want):
                 if trial in have:
                     continue
-                frames = [] if (a.videos and trial < a.videos) else None
+                frames = [] if (a.videos and trial - a.trial_start < a.videos) else None
                 r = run_episode(pol, env, oracle, job["cond"], job["text"], job["track"], trial, a.max_steps, frames)
                 row = {"job": job["id"], "trial": trial, **r}
                 with path.open("a") as f:
@@ -147,6 +152,9 @@ def run(a: argparse.Namespace) -> None:
                     imageio.mimwrite(out / f"{job['id']}_t{trial}_{r['hit']}.mp4", frames[::2], fps=15,
                                      macro_block_size=8)
             print(f"[ok] {job['id']} w{a.worker} {time.time() - t0:.0f}s", flush=True)
+            if patched:  # T105: what the patch did in this job (counts since attach, so per job here)
+                st = sys.modules["patch_hooks"]._ACTIVE.get(id(pol.policy), {})
+                job = {**job, "patch_stats": {k: dict(v) for k, v in st.get("stats", {}).items()}}
             (out / f"{job['id']}.job.json").write_text(json.dumps(job))
 
 
@@ -194,6 +202,8 @@ def main() -> None:
     r.add_argument("--tasks", default="")
     r.add_argument("--jobs", default="", help="jsonl of jobs (overrides --conds/--tasks)")
     r.add_argument("--trials", type=int, default=10)
+    r.add_argument("--trial-start", type=int, default=0, help="T105: trials trial_start .. trial_start + trials - 1")
+    r.add_argument("--no-lock", action="store_true", help="T105: this session's main run holds the GPU lock")
     r.add_argument("--max-steps", type=int, default=480)
     r.add_argument("--videos", type=int, default=1)
     s = sub.add_parser("summarize")

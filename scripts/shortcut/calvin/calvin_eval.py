@@ -51,6 +51,7 @@ def main() -> None:
     ap.add_argument("--videos", type=int, default=3)
     ap.add_argument("--workers", type=int, default=1, help="processes on the one GPU (the parent holds the lock)")
     ap.add_argument("--worker", type=int, default=-1, help=argparse.SUPPRESS)
+    ap.add_argument("--no-lock", action="store_true", help="T105: this session's main run holds the GPU lock")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -58,7 +59,8 @@ def main() -> None:
         import subprocess  # nosec
 
         with ExitStack() as stack:
-            cc.gpu_lock(stack, a.gpu)
+            if not a.no_lock:
+                cc.gpu_lock(stack, a.gpu)
             procs = [
                 subprocess.Popen([sys.executable, __file__, *sys.argv[1:], "--worker", str(w)])  # nosec
                 for w in range(a.workers)
@@ -73,7 +75,7 @@ def main() -> None:
     done = {json.loads(line)["idx"] for f in out.glob("episodes*.jsonl") for line in f.open()}
 
     with ExitStack() as stack:
-        if a.worker < 0:
+        if a.worker < 0 and not a.no_lock:
             cc.gpu_lock(stack, a.gpu)
         from calvin_policy import CHUNK, CalvinPi05
 

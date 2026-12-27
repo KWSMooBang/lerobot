@@ -190,7 +190,7 @@ def region_center(r: dict[str, Any]) -> list[float]:
 
 def surface_fixture(p: Problem) -> str:
     for name, cat in p.fixtures.items():
-        if cat in ("table", "floor") or name in ("main_table", "floor"):
+        if cat in ("table", "floor") or cat.endswith("_table") or name in ("main_table", "floor"):  # T105: LIBERO-10
             return name
     raise BuildError("scene has no table / floor fixture")
 

@@ -41,7 +41,10 @@ def run_episode(pol: Any, task: str, cfg: dict, text: str, trial: int, seed: int
     from dm_control.rl.control import PhysicsError
 
     cands = vc.candidates(task, cfg)
-    env = vc.make_env(task, cfg)
+    try:
+        env = vc.make_env(task, cfg)
+    except PhysicsError as e:  # T105: a saved scene can already be unstable when loaded (reset steps the physics)
+        return {"met": [], "last": False, "steps": 0, "chunks": 0, "error": f"physics at reset: {str(e)[:80]}"}
     error = None
     try:
         oracle = vc.Oracle(env, cands)
@@ -56,6 +59,8 @@ def run_episode(pol: Any, task: str, cfg: dict, text: str, trial: int, seed: int
             if frames is not None:
                 frames.append(imgs[0])
             if not plan:
+                if (ph := sys.modules.get("patch_hooks")) is not None:  # T105: per-episode resample choice
+                    ph.CALL_STATE.update(step=i, init=trial, grasped=False)
                 g = torch.Generator().manual_seed(seed * 10**6 + trial * 10**3 + n_chunk)
                 noise = torch.randn(1, CHUNK, 32, generator=g)
                 plan = list(pol.act(imgs, model_state(ee), text, noise=noise)[0][:REPLAN])
@@ -112,14 +117,15 @@ def run(a: argparse.Namespace) -> None:
         import subprocess  # nosec
 
         with ExitStack() as stack:
-            vc.gpu_lock(stack, a.gpu)
+            if not a.no_lock:
+                vc.gpu_lock(stack, a.gpu)
             procs = [subprocess.Popen([sys.executable, __file__, *sys.argv[1:], "--worker", str(w)])  # nosec
                      for w in range(a.workers)]
             codes = [p.wait() for p in procs]
         print(f"[single] workers exit {codes}", flush=True)
         return
     with ExitStack() as stack:
-        if a.worker < 0:
+        if a.worker < 0 and not a.no_lock:
             vc.gpu_lock(stack, a.gpu)
         from vlabench_policy import VLABenchPi05
 
@@ -131,12 +137,13 @@ def run(a: argparse.Namespace) -> None:
                 continue
             path = out / f"{job['id']}.jsonl"
             have = {json.loads(x)["trial"] for x in path.open()} if path.exists() else set()
-            if len(have) >= a.trials:
+            want = set(range(a.trial_start, a.trial_start + a.trials))  # T105: held-out trials 10–19
+            if want <= have:
                 continue
             if job["track"] not in cfgs:
                 cfgs[job["track"]] = vc.track_configs(job["track"])
             cfg = cfgs[job["track"]][job["task"]][job["ep"]]
-            if job.get("patch") != patched:  # SC_PATCH-style spec (patch_hooks), attached per job
+            if job.get("patch") or job.get("patch") != patched:  # SC_PATCH-style spec, attached afresh per job
                 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "circuit"))
                 import patch_hooks
 
@@ -147,12 +154,12 @@ def run(a: argparse.Namespace) -> None:
                 patched = job.get("patch")
             max_steps = a.max_steps or vc.MAX_STEPS.get(job["task"], 200)
             t0 = time.time()
-            for trial in range(a.trials):
+            for trial in sorted(want):
                 if trial in have:
                     continue
-                frames = [] if (a.videos and trial < a.videos) else None
-                r = run_episode(pol, job["task"], cfg, job["text"], trial, ep_seed(job["task"], job["ep"]),
-                                max_steps, frames)
+                frames = [] if (a.videos and trial - a.trial_start < a.videos) else None
+                seed = ep_seed(job["task"], job["ep"]) + job.get("seed_offset", 0)  # T105 new scenes: own seeds
+                r = run_episode(pol, job["task"], cfg, job["text"], trial, seed, max_steps, frames)
                 row = {"job": job["id"], "trial": trial, **r}
                 with path.open("a") as f:
                     f.write(json.dumps(row) + "\n")
@@ -163,6 +170,9 @@ def run(a: argparse.Namespace) -> None:
                     imageio.mimwrite(out / f"{job['id']}_t{trial}_{hit}.mp4", frames[::2], fps=15,
                                      macro_block_size=8)
             print(f"[ok] {job['id']} w{a.worker} {time.time() - t0:.0f}s", flush=True)
+            if patched:  # T105: what the patch did in this job
+                st = sys.modules["patch_hooks"]._ACTIVE.get(id(pol.policy), {})
+                job = {**job, "patch_stats": {k: dict(v) for k, v in st.get("stats", {}).items()}}
             (out / f"{job['id']}.job.json").write_text(json.dumps(job))
 
 
@@ -239,6 +249,8 @@ def main() -> None:
     r.add_argument("--episodes", default="0-49")
     r.add_argument("--jobs", default="", help="jsonl of jobs (overrides --tasks/--episodes)")
     r.add_argument("--trials", type=int, default=1)
+    r.add_argument("--trial-start", type=int, default=0, help="T105: trials trial_start .. trial_start + trials - 1")
+    r.add_argument("--no-lock", action="store_true", help="T105: this session's main run holds the GPU lock")
     r.add_argument("--max-steps", type=int, default=0, help="0 = task's max_episode_length (100/200/300)")
     r.add_argument("--videos", type=int, default=0)
     s = sub.add_parser("summarize")

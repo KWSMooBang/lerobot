@@ -60,7 +60,8 @@ def _use_nvidia_egl() -> None:
 
 
 def track_configs(track: str = "track_1_in_distribution") -> dict[str, list[dict]]:
-    path = VLABENCH / "VLABench/configs/evaluation/tracks" / f"{track}.json"
+    """A VLABench track's fixed episode configs, or (T105) a .json path of generated scenes in the same format."""
+    path = Path(track) if track.endswith(".json") else VLABENCH / "VLABench/configs/evaluation/tracks" / f"{track}.json"
     return json.loads(path.read_text())
 
 

@@ -154,6 +154,18 @@ class ContactProbe:
         self.left = ids(grip.important_geoms["left_finger"])
         self.right = ids(grip.important_geoms["right_finger"])
         self.sim = e.sim
+        self.grip_site = m.site_name2id(grip.important_sites["grip_site"])  # T107: first-close labeller
+        self.obj_geoms = np.array(sorted(self.geom_obj), dtype=int)
+
+    def nearest(self) -> tuple[str | None, str | None]:
+        """T107: (object / fixture, body) owning the geom whose centre is nearest the gripper site — PSG reach-2's
+        first-close labeller, as the libero_pro worker's ContactProbe.nearest (every geom counts, no distance limit)."""
+        if not len(self.obj_geoms):
+            return None, None
+        d = self.sim.data
+        dist = np.linalg.norm(d.geom_xpos[self.obj_geoms] - d.site_xpos[self.grip_site], axis=1)
+        g = int(self.obj_geoms[int(np.argmin(dist))])
+        return self.geom_obj[g], self.sim.model.body_id2name(int(self.sim.model.geom_bodyid[g]))
 
     def __call__(self) -> tuple[list[str], list[str]]:
         d = self.sim.data
@@ -308,6 +320,8 @@ class EpisodeStepper:
         }
         self.contacts: list[str] = []
         self.grasped: list[str] = []
+        self.prev_cmd = -1.0  # T107: the gripper starts open
+        self.first_close: tuple | None = None  # T107: (t, object, body), PSG reach-2 first close
         self.t_env = 0.0
         self.t = 0
         self.done = self.max_steps <= 0
@@ -341,6 +355,9 @@ class EpisodeStepper:
         if g_new and self.t_new is None:
             self.t_new = t + 1
         touched, grasp = self.probe()
+        if self.first_close is None and float(a[6]) > 0 >= self.prev_cmd and hasattr(self.probe, "nearest"):
+            self.first_close = (t + 1, *self.probe.nearest())  # T107 (libero_pro worker: after the step, 1-based t)
+        self.prev_cmd = float(a[6])
         rs = self.obs["robot_state"]
         self.log["eef_pos"].append(rs["eef"]["pos"])
         self.log["eef_quat"].append(rs["eef"]["quat"])
@@ -406,6 +423,9 @@ class EpisodeStepper:
             "first_grasp_object": first_grasp,
             "first_grasp_t": first_grasp_t,
             "first_contact_object": first_contact,
+            "first_close_t": self.first_close[0] if self.first_close else None,  # T107
+            "first_close_object": self.first_close[1] if self.first_close else None,
+            "first_close_body": self.first_close[2] if self.first_close else None,
             "first_descent_xy": descent_xy,
             "first_descent_t": None if descent_t is None else descent_t + 1,
             "n_steps": len(contacts),
@@ -415,6 +435,184 @@ class EpisodeStepper:
             "final_success_new": (bool(arr["goal_new"][-1]) if len(contacts) else False) if dual else None,
             **extra,
         }
+
+
+_TWIN: dict[str, Any] = {}  # T105 visual route (SC_TWIN): {"env": twin LiberoEnv, "swap": [[x, y]], "cams": [...]}
+# T106 position prior (SC_TWIN "move": [[obj, dx, dy]]): the twin draws one object's body subtree shifted in xy
+_MOVE: dict[str, Any] = {}  # T106 position prior (SC_MOVE): {"obj": name, "dxy": [dx, dy]} — a physics move
+
+
+def move_init_state(env: Any, init_idx: int) -> None:
+    """T106 (SC_MOVE): the episode starts from init state init_idx with one object's free-joint xy shifted by dxy,
+    before LIBERO's settle steps (the move is in the simulated state, so the robot meets the object there).
+    The env's init-state table is restored from the original copy first, so only this episode's row is moved."""
+    env._ensure_env()
+    model = env._env.sim.model
+    if "orig" not in _MOVE:
+        _MOVE["orig"] = np.array(env._init_states, copy=True)
+        names = sorted({n for rows in _MOVE.get("place_by_init", {"": _MOVE.get("place", [])}).values() for n, _, _ in rows}
+                       ) if "place" in _MOVE else [_MOVE["obj"]]
+        _MOVE["qadrs"] = {}
+        for n in names:
+            qadr, qend = model.get_joint_qpos_addr(f"{n}_joint0")
+            assert qend - qadr == 7, f"{n}_joint0 is not a free joint"
+            _MOVE["qadrs"][n] = int(qadr)
+        if "obj" in _MOVE:
+            _MOVE["qadr"] = _MOVE["qadrs"][_MOVE["obj"]]
+    states = np.array(_MOVE["orig"], copy=True)
+    row = init_idx % len(states)
+    assert states.shape[1] == 1 + model.nq + model.nv, (states.shape, model.nq, model.nv)
+    if "place" in _MOVE:  # T107: {"place": [[obj, x, y], ...]} — absolute xy (z and orientation of the row kept)
+        for n, x, y in _MOVE["place"]:
+            q = _MOVE["qadrs"][n]
+            states[row, 1 + q:1 + q + 2] = np.asarray([x, y], dtype=states.dtype)
+    else:
+        states[row, 1 + _MOVE["qadr"]:1 + _MOVE["qadr"] + 2] += np.asarray(_MOVE["dxy"], dtype=states.dtype)
+    env._init_states = states
+
+
+def move_record(env: Any, init_idx: int) -> dict[str, Any]:
+    """Where the moved object and every other object sit after the settle steps (world xyz), and the intended
+    xy (the init state's xy + dxy), for the episode record."""
+    e = inner(env)
+    pos = {n: [round(float(v), 5) for v in e.sim.data.body_xpos[e.obj_body_id[n]]] for n in e.objects_dict}
+    if "place" in _MOVE:  # T107
+        return {"place": _MOVE["place"], "objects_after_settle": pos}
+    qadr = _MOVE["qadr"]
+    row = _MOVE["orig"][init_idx % len(_MOVE["orig"])]
+    xy0 = [float(row[1 + qadr]), float(row[2 + qadr])]
+    return {"obj": _MOVE["obj"], "dxy": list(_MOVE["dxy"]), "xy_clean": xy0,
+            "xy_target": [xy0[0] + _MOVE["dxy"][0], xy0[1] + _MOVE["dxy"][1]], "objects_after_settle": pos}
+
+
+# what the renderer reads (mjv_updateScene): geoms / bodies / sites / cameras / lights in world coordinates
+TWIN_KIN = ("xpos", "xquat", "xmat", "geom_xpos", "geom_xmat", "site_xpos", "site_xmat", "cam_xpos", "cam_xmat",
+            "light_xpos", "light_xdir")
+
+
+def install_render_capture(env: Any) -> None:
+    """Record the real env's state and world kinematics at the moment its agentview camera renders. robosuite
+    renders camera observations inside the control step, after a physics substep, and MuJoCo's mj_step leaves the
+    world kinematics at the positions *before* that substep's integration — so the rendered robot is one substep
+    behind the state's qpos, and recomputing the kinematics from qpos (mj_forward) draws a slightly different
+    picture. The twin therefore renders from the captured kinematics themselves. Survives LIBERO's hard resets
+    (which swap the sensors through modify_observable). Read-only for the real env."""
+    env._ensure_env()
+    rs = env._env.env
+    if getattr(rs, "_t105_capture", False):
+        return
+
+    def wrap(sensor: Any) -> Any:
+        def cap(obs_cache: Any) -> Any:
+            d = rs.sim.data
+            _TWIN["state"] = rs.sim.get_state().flatten()
+            _TWIN["kin"] = {k: np.array(getattr(d, k)) for k in TWIN_KIN}
+            return sensor(obs_cache)
+
+        cap.__modality__ = sensor.__modality__
+        return cap
+
+    ob = rs._observables["agentview_image"]
+    ob.set_sensor(wrap(ob._sensor))
+    orig_modify = rs.modify_observable
+
+    def modify(observable_name: str, attribute: str, modifier: Any) -> Any:
+        if observable_name == "agentview_image" and attribute == "sensor":
+            modifier = wrap(modifier)
+        return orig_modify(observable_name, attribute, modifier)
+
+    rs.modify_observable = modify
+    rs._t105_capture = True
+
+
+def twin_images(env: Any, policy: Any, pre: Any, env_pre: Any, instruction: str, obs: Any = None) -> dict[int, Any]:
+    """The twin env takes the real env's whole MuJoCo state, then the xy positions of each swapped object pair are
+    exchanged (heights and orientations kept) and the scene is rendered; its images go through the same
+    observation → policy-input path as the real ones. The real env is never touched. {camera index: image}."""
+    obs_t = twin_render(obs)[0]
+    batch = preprocess_observation(_batchify(obs_t))
+    batch["task"] = [instruction]
+    batch = pre(env_pre(batch))
+    images, _ = policy._preprocess_images(batch)
+    return {int(c[3:]) - 1: images[int(c[3:]) - 1].detach() for c in _TWIN["cams"]}
+
+
+def twin_render(obs: Any = None, seg_cams: tuple[str, ...] = (), seg_hw: tuple[int, int] = (256, 256)
+                ) -> tuple[dict, dict[str, np.ndarray]]:
+    """The twin's formatted observation (twin_images' first half), plus T106 segmentation renders
+    {MuJoCo camera name: (H, W, 2) [objtype, objid]} of the same drawn kinematics."""
+    twin = _TWIN["env"]
+    twin._ensure_env()
+    ts = twin._env.sim
+    ts.set_state_from_flattened(_TWIN["state"])  # the real state when the real cameras rendered this observation
+    ts.forward()
+    td, tm, kin = ts.data, ts.model, _TWIN["kin"]
+    for k in TWIN_KIN:  # draw exactly what the real camera drew ...
+        getattr(td, k)[:] = kin[k]
+    for x, y in _TWIN.get("swap", []):  # ... except the two objects, whose xy positions are exchanged (z, rotation kept)
+        rx = tm.body_rootid[tm.jnt_bodyid[tm.joint_name2id(f"{x}_joint0")]]
+        ry = tm.body_rootid[tm.jnt_bodyid[tm.joint_name2id(f"{y}_joint0")]]
+        delta = kin["xpos"][ry, :2] - kin["xpos"][rx, :2]
+        for root, dl in ((rx, delta), (ry, -delta)):
+            b = np.where(tm.body_rootid == root)[0]
+            td.xpos[b, :2] += dl
+            td.geom_xpos[np.isin(tm.geom_bodyid, b), :2] += dl
+            td.site_xpos[np.isin(tm.site_bodyid, b), :2] += dl
+    for name, dx, dy in _TWIN.get("move", []):  # T106: one object drawn shifted by (dx, dy) (z, rotation kept)
+        root = tm.body_rootid[tm.jnt_bodyid[tm.joint_name2id(f"{name}_joint0")]]
+        b = np.where(tm.body_rootid == root)[0]
+        dl = np.array([dx, dy])
+        td.xpos[b, :2] += dl
+        td.geom_xpos[np.isin(tm.geom_bodyid, b), :2] += dl
+        td.site_xpos[np.isin(tm.site_bodyid, b), :2] += dl
+    for name, x, y in _TWIN.get("place", []):  # T107: drawn with its root body at world xy (z, rotation kept)
+        root = tm.body_rootid[tm.jnt_bodyid[tm.joint_name2id(f"{name}_joint0")]]
+        b = np.where(tm.body_rootid == root)[0]
+        dl = np.array([x, y]) - kin["xpos"][root, :2]
+        td.xpos[b, :2] += dl
+        td.geom_xpos[np.isin(tm.geom_bodyid, b), :2] += dl
+        td.site_xpos[np.isin(tm.site_bodyid, b), :2] += dl
+    obs_t = twin._format_raw_obs(twin._env.env._get_observations(force_update=True))
+    dump = os.environ.get("SC_TWIN_DUMP")
+    if dump and _TWIN.setdefault("n_dump", 0) < 3:
+        if obs is not None:  # debug: the twin's formatted images against the real observation's
+            for k, im in obs["pixels"].items():
+                dd = np.abs(im.astype(int) - obs_t["pixels"][k].astype(int))
+                print(f"[twin] call {_TWIN['n_dump']} {k}: max|Δpixel| {int(dd.max())}, {int((dd > 0).sum())} values",
+                      flush=True)
+                Path(dump).mkdir(parents=True, exist_ok=True)
+                imageio.imwrite(Path(dump) / f"real_vs_twin_{_TWIN['n_dump']}_{k}.png",
+                                np.concatenate([im, obs_t["pixels"][k]], 1)[::-1, ::-1])
+        _TWIN["n_dump"] += 1
+    segs = {c: seg_render(ts, c, seg_hw) for c in seg_cams}
+    return obs_t, segs
+
+
+def _subtree_geoms(sim: Any, obj: str) -> np.ndarray:
+    """T107: geom ids of the body subtree that carries the object's free joint."""
+    m = sim.model
+    root = m.body_rootid[m.jnt_bodyid[m.joint_name2id(f"{obj}_joint0")]]
+    return np.where(np.isin(np.asarray(m.geom_bodyid), np.where(np.asarray(m.body_rootid) == root)[0]))[0]
+
+
+def seg_render(sim: Any, camera: str, hw: tuple[int, int] = (256, 256)) -> np.ndarray:
+    """(H, W, 2) [objtype, objid] segmentation of what `sim`'s kinematics draw from `camera` (T106). robosuite's own
+    read_pixels(segmentation=True) overflows uint8 under numpy 2, so the id colours are decoded here the same way."""
+    from robosuite.utils.binding_utils import _MjSim_render_lock
+
+    ctx = sim._render_context_offscreen
+    with _MjSim_render_lock:
+        ctx.render(width=hw[1], height=hw[0], camera_id=sim.model.camera_name2id(camera), segmentation=True)
+        rgb = ctx.read_pixels(hw[1], hw[0], depth=False, segmentation=False)
+        ngeom = ctx.scn.ngeom
+        table = np.full((ngeom + 1, 2), -1, dtype=np.int32)
+        for i in range(ngeom):
+            g = ctx.scn.geoms[i]
+            if g.segid != -1:
+                table[g.segid + 1] = (g.objtype, g.objid)
+    ids = rgb[..., 0].astype(np.int64) + rgb[..., 1].astype(np.int64) * 256 + rgb[..., 2].astype(np.int64) * 65536
+    ids[ids >= ngeom + 1] = 0
+    return table[ids]
 
 
 def run_episode(
@@ -445,7 +643,25 @@ def run_episode(
     ep = EpisodeStepper(
         env, v, init_idx, ep_seed, max_steps, new_goal, record_video, tag, probe_cls, orig_goal, track
     )
+    if _TWIN:
+        install_render_capture(env)
+        if "place_by_init" in _TWIN:  # T107: this episode's twin placements
+            _TWIN["place"] = _TWIN["place_by_init"][str(init_idx)]
+    if _MOVE and "place_by_init" in _MOVE:  # T107: this episode's physics placements
+        _MOVE["place"] = _MOVE["place_by_init"][str(init_idx)]
+    if _MOVE:  # T106: this episode's init state with the one object moved (physics)
+        move_init_state(env, init_idx)
     obs = ep.reset()
+    moved = move_record(env, init_idx) if _MOVE else None
+    if _TWIN:  # T105 visual route: rebuild the twin exactly as the real env (LIBERO rebuilds its model on every
+        # reset, from the episode's seed), with the global RNG states put back afterwards
+        rng = (np.random.get_state(), torch.get_rng_state())
+        np.random.seed(ep_seed % 2**32)
+        _TWIN["env"].init_state_id = init_idx
+        _TWIN["env"].reset(seed=ep_seed)
+        np.random.set_state(rng[0])
+        torch.set_rng_state(rng[1])
+        _TWIN["n_dump"] = 0
     t_policy = 0.0
     done = ep.done
     # SC_WIRE=1 (T085): keep the observation of every policy call as the processor got it (after env_pre),
@@ -454,8 +670,22 @@ def run_episode(
         "SC_WIRE"
     ) else None
     n_step = 0
+    vis_cfg = json.loads(os.environ["SC_VIS"]) if os.environ.get("SC_VIS") else None  # T107 target visibility
+    vis: dict[str, list] | None = None
+    if vis_cfg is not None:
+        vis = {"t": []} | {f"{o}@{c}": [] for o in vis_cfg["objs"] for c in vis_cfg["cams"]}
+        vsim = inner(env).sim
+        vgeoms = {o: _subtree_geoms(vsim, o) for o in vis_cfg["objs"]}
+    if (ph0 := sys.modules.get("patch_hooks")) is not None:
+        ph0.CALL_STATE.pop("cos", None)  # T107: per-call cosine log of this episode only
     while not done:
         tic = time.perf_counter()
+        if vis is not None and len(getattr(policy, "_action_queue", ())) == 0:
+            vis["t"].append(n_step)
+            for c in vis_cfg["cams"]:
+                seg = seg_render(vsim, c, tuple(vis_cfg.get("hw", (128, 128))))
+                for o in vis_cfg["objs"]:
+                    vis[f"{o}@{c}"].append(int(((seg[..., 0] == 5) & np.isin(seg[..., 1], vgeoms[o])).sum()))
         batch = preprocess_observation(_batchify(obs))
         batch["task"] = [v.instruction]
         batch = env_pre(batch)
@@ -466,7 +696,15 @@ def run_episode(
             wire["state"].append(batch["observation.state"][0].detach().float().cpu().numpy())
             wire["t"].append(n_step)
         if (ph := sys.modules.get("patch_hooks")) is not None and len(getattr(policy, "_action_queue", ())) == 0:
-            ph.CALL_STATE.update(step=n_step, grasped=bool(ep.grasped and ep.grasped[-1]))  # T087 patch "when"
+            ph.CALL_STATE.update(step=n_step, grasped=bool(ep.grasped and ep.grasped[-1]),  # T087 patch "when"
+                                  init=init_idx,  # T105: per-episode choice of the resample source
+                                  ever_grasped=any(ep.grasped),  # T105 visual route: before the first grasp
+                                  ever_closed=ep.first_close is not None)  # T107: before the first gripper close
+            if _TWIN and (_TWIN.get("always") or not any(ep.grasped) or ep.first_close is None):
+                # T105 visual route: the twin scene's images for the source pass (T107: also before the first close,
+                # or at every call with "always")
+                ph.CALL_STATE.update(src_images=twin_images(env, policy, pre, env_pre, v.instruction, obs),
+                                     src_images_step=n_step)
         batch = pre(batch)
         with torch.inference_mode():
             action = policy.select_action(batch)
@@ -477,6 +715,13 @@ def run_episode(
         obs = ep.obs
         n_step += 1
     res = ep.result(t_policy)
+    if moved is not None:
+        res["move"] = moved
+    if vis is not None:  # T107: pixels of each object per camera at every policy call (real env, call start)
+        res["arrays"].update({f"vis:{k}": np.asarray(v, dtype=np.int32) for k, v in vis.items()})
+    if ph0 is not None and ph0.CALL_STATE.get("cos"):  # T107: kv "log_cos" — (call step, layer, cos) per entry
+        for key, rows in ph0.CALL_STATE.pop("cos").items():
+            res["arrays"][f"cos:{key}"] = np.asarray(rows, dtype=np.float32)
     if wire is not None:
         res["wire"] = {kk: np.stack(vv) for kk, vv in wire.items()}
     return res
@@ -810,7 +1055,7 @@ def make_env(
         from mock_backend import MockEnv
 
         return MockEnv(suite.task_info[task_id], max_steps, inf_meta["env_observation_hw"])
-    return libero().LiberoEnv(
+    env = libero().LiberoEnv(
         suite,
         task_id,
         args.suite,
@@ -820,6 +1065,13 @@ def make_env(
         control_mode=inf_meta["control_mode"],
         episode_length=max_steps,
     )
+    if sc := os.environ.get("SC_SCENE"):  # T107: {"bddl": path, "init": path} — e.g. a LIBERO-PRO scene of this task
+        from variants.generate import load_init_states
+
+        scene = json.loads(sc)
+        env._task_bddl_file = scene["bddl"]
+        env._init_states = load_init_states(scene["init"])
+    return env
 
 
 # ---------------------------------------------------------------- main
@@ -851,6 +1103,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--tasks", default="0-9")
     ap.add_argument("--episodes", type=int, default=50, help="first N init states per task")
+    ap.add_argument("--init-list", default=None,
+                    help="T107: comma list of init states (overrides --init-start / --episodes)")
+    ap.add_argument("--init-start", type=int, default=0,
+                    help="T105: run init states init_start .. init_start + episodes - 1 (held-out inits)")
     ap.add_argument("--repeat-idx", type=int, default=0)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--out", required=True)
@@ -934,8 +1190,16 @@ def main(argv: list[str] | None = None) -> None:
     run = spec.info()
     for task_id, variants in plan_variants(spec, tokenizer):
         env = make_env(args, spec.suite, task_id, spec.max_steps, inf_meta, variants[0])
+        if mv := os.environ.get("SC_MOVE"):  # T106 position prior: one object moved in every episode's init state
+            _MOVE.clear()
+            _MOVE.update(json.loads(mv))
+        if tw := os.environ.get("SC_TWIN"):  # T105 visual route: a second env of the same scene, render only
+            _TWIN.update(json.loads(tw), env=make_env(args, spec.suite, task_id, spec.max_steps, inf_meta,
+                                                      variants[0]))
         n_init = len(env._init_states) if env._init_states is not None else 0
-        if args.episodes > n_init:
+        inits = ([int(x) for x in args.init_list.split(",")] if args.init_list
+                 else list(range(args.init_start, args.init_start + args.episodes)))
+        if max(inits) >= n_init:
             raise ValueError(f"task {task_id} has only {n_init} init states")
         for v in variants:
             orig_goal = track = None
@@ -945,14 +1209,14 @@ def main(argv: list[str] | None = None) -> None:
                 new_goal, orig_goal, track = goals_for(v, args.backend)
             else:
                 new_goal = goal_cls(v.goal_bddl) if v.goal_bddl else None
-            for init_idx in range(args.episodes):
+            for init_idx in inits:
                 key = (task_id, args.condition, v.variant, init_idx, args.repeat_idx)
                 if key in done:
                     continue
                 ep_seed = episode_seed(args.seed, args.repeat_idx, task_id, init_idx)
-                rec_video = spec.video_cap is None or init_idx < spec.video_cap
+                rec_video = spec.video_cap is None or inits.index(init_idx) < spec.video_cap
                 t0 = time.time()
-                if new_goal is not None and init_idx == 0:
+                if new_goal is not None and init_idx == inits[0]:
                     env.reset(seed=ep_seed)
                     missing = new_goal.missing_objects(env)
                     if missing:
