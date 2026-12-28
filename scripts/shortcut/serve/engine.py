@@ -52,6 +52,7 @@ class Episode:
     rng: tuple[torch.Tensor, torch.Tensor | None] | None = None  # single: (cpu, cuda) global RNG state
     gen: torch.Generator | None = None  # batched: per-episode generator
     calls: int = 0
+    grasped: bool = False  # an earlier served chunk held a gripper-close command (action[6] > 0)
 
 
 @dataclass
@@ -365,11 +366,15 @@ class Engine:
             instr += [instr[0]] * k
             noise = torch.cat([noise, noise[:1].expand(k, *noise.shape[1:])])
         batch = self.l.pre(self.wire_batch(obs, instr))
+        gh = sys.modules.get("guide_hooks")  # KV-masking guide: per-row grasp phase for spec "phase"
+        if gh is not None:
+            gh.PHASE_ROWS["grasped"] = [ep.grasped for ep in eps]
         with torch.inference_mode():
             chunk = self.l.policy.predict_action_chunk(batch, noise=noise)[:, : self.n]
         acts = self._post(chunk)
         out = []
         for i, (ep, (_, _, _, step)) in enumerate(zip(eps, rows, strict=True)):
+            ep.grasped = ep.grasped or bool((acts[i][..., 6] > 0).any())
             ep.calls += 1
             out.append(self._serve(ep, acts[i], step))
         return out

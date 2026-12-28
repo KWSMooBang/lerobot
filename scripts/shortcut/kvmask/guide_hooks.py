@@ -143,6 +143,9 @@ def name_mask(tk: Any, tokens: Any, masks: Any, plen: int, first_only: bool = Fa
 
 
 _ZERO_STATE: dict[str, Any] = {"st": None, "ecfg": None}
+# Per-row phase gate set by the policy server (serve/engine.py) before each batched call: list of bool, True = this
+# row's episode has already issued its first gripper-close command (grasp phase). Used by spec "phase".
+PHASE_ROWS: dict[str, Any] = {"grasped": None}
 
 
 def _register_zero_reads() -> None:
@@ -180,6 +183,12 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     tk = load_tokenizer()
     terms = [dict(t) for t in spec.get("terms", [])]
     cag = spec.get("cag")
+    # "chunk_guide": {"w", "prefix", "region" (cam2), "layers" (8-17), "attrs" (["values"]), "dims" (6)}: CAG-style
+    # guidance on the final action chunk: a = a⁺ + w (a⁺ − a⁻) on the first `dims` dims (the rest = a⁺), a⁺ = the
+    # plain sample (keep_only etc. as configured), a⁻ = a second full sample from the same noise whose expert reads,
+    # on those region cells / layers, the `attrs` of the prefix-edited pass (V⁻) instead of the plain cache
+    chunk_guide = spec.get("chunk_guide")
+    assert not (chunk_guide and cag), "chunk_guide and cag are exclusive"
     regions = (*REGIONS, *EXTRA_REGIONS)
     for t in terms:
         if "rand" in t:
@@ -231,6 +240,21 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # columns keep the mass they had in the full read; each action row's prefix + suffix weights sum to < 1)
     keep_zero = bool(spec.get("keep_zero"))
     assert not (keep_zero and (keep_only is None or mass_swap is not None)), "keep_zero needs keep_only, no mass_swap"
+    # "phase": "pre" | "post" (with keep_only): the keep-only mask applies only to batch rows whose episode has not yet /
+    # has already issued its first gripper-close command (PHASE_ROWS, set by the policy server); other rows read the
+    # full cache
+    phase = spec.get("phase")
+    assert phase in (None, "pre", "post") and (phase is None or keep_only is not None), phase
+    # "kv_record": {"region": "cam1", "path": p, "mode": "mean" | "first"}: save the prefix cache's keys / values on
+    # the region (per layer, head, token position, dim): their running mean over every sample, or the first sample
+    kv_record = spec.get("kv_record")
+    # "kv_replace": {"region": "cam1", "path": p}: every prefix pass's keys / values on the region are replaced by the
+    # saved tensors (all layers; attention to the region stays, its content changes)
+    kv_replace = spec.get("kv_replace")
+    kv_src = torch.load(kv_replace["path"]) if kv_replace else None
+    # "attn_log": true: accumulate the action rows' attention mass on each region per expert layer (stats
+    # attn_<region>_L<l> / attn_calls = mean over calls of the head / row mean; after any masking)
+    attn_log = bool(spec.get("attn_log"))
     dims = int(spec.get("dims", 6))
     st: dict[str, Any] = {"k": 0, "mode": None, "off": False, "ebias_flux": {}, "zops": {}, "ezops": {}}
     _ZERO_STATE["st"] = st
@@ -246,7 +270,48 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             st["prefix_kw"] = dict(kw)
             st["alt"] = {}
             st["ebias_flux"] = {}
+            res = orig_pwe_forward(*a, **kw)
+            cache = res[1]
+            if kv_record:
+                reg = st["reg"][kv_record.get("region", "cam1")]
+                ks = torch.stack([cache.layers[L].keys for L in range(N_LAYERS)], 1)  # (B, L, Hkv, P, D)
+                vs = torch.stack([cache.layers[L].values for L in range(N_LAYERS)], 1)
+                for i in range(ks.shape[0]):
+                    idx = reg[i].nonzero()[:, 0]
+                    k_i, v_i = ks[i][..., idx, :].float().cpu(), vs[i][..., idx, :].float().cpu()
+                    if kv_record.get("mode", "mean") == "first":
+                        if "rec_k" not in st:
+                            st["rec_k"], st["rec_v"], st["rec_n"] = k_i, v_i, 1
+                    else:
+                        if "rec_k" not in st:
+                            st["rec_k"], st["rec_v"], st["rec_n"] = torch.zeros_like(k_i), torch.zeros_like(v_i), 0
+                        st["rec_k"] += k_i
+                        st["rec_v"] += v_i
+                        st["rec_n"] += 1
+                stats["kv_record_calls"] += 1
+                if int(stats["kv_record_calls"]) % 20 == 1:
+                    save_record()
+            if kv_src is not None:
+                reg = st["reg"][kv_replace.get("region", "cam1")]
+                for L in range(N_LAYERS):
+                    lay = cache.layers[L]
+                    for i in range(reg.shape[0]):
+                        idx = reg[i].nonzero()[:, 0]
+                        assert len(idx) == kv_src["k"].shape[-2], "kv_replace: region size differs from the source"
+                        lay.keys[i][..., idx, :] = kv_src["k"][L].to(lay.keys.device, lay.keys.dtype)
+                        lay.values[i][..., idx, :] = kv_src["v"][L].to(lay.values.device, lay.values.dtype)
+                stats["kv_replace_calls"] += 1
+            return res
         return orig_pwe_forward(*a, **kw)
+
+    def save_record() -> None:
+        if "rec_k" in st and st["rec_n"]:
+            n = st["rec_n"] if kv_record.get("mode", "mean") != "first" else 1
+            torch.save({"k": st["rec_k"] / n, "v": st["rec_v"] / n, "n": st["rec_n"],
+                        "region": kv_record.get("region", "cam1")}, kv_record["path"])
+
+    if kv_record:
+        atexit.register(save_record)
 
     def run_prefix(prefix: list, fwd: dict[int, Any] | None = None) -> Any:
         """Re-run the sample_actions prefix pass with (rows → cols) edits and return its KV cache. An entry without
@@ -520,6 +585,17 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 eb = b if eb is None else eb + b
         return eb
 
+    def log_attn(m: Any, args: tuple, kwargs: dict, L: int) -> None:
+        hs = args[0] if args else kwargs["hidden_states"]
+        mass = mass_of(m, hs, kwargs, L)  # (B, P), after this layer's mask
+        rg = st["reg"]
+        parts = {"cam1": rg["cam1"], "cam2": rg["cam2"], "instr": rg["instr"], "bos": rg["bos"], "state": rg["state"],
+                 "othertext": rg["text"] & ~rg["instr"] & ~rg["bos"] & ~rg["state"]}  # disjoint prefix regions
+        for r, mk in parts.items():
+            stats[f"attn_{r}_L{L}"] += float((mass * mk.float()).sum(-1).mean())
+        if L == 0:
+            stats["attn_calls"] += 1
+
     def pre_hook(L: int) -> Any:
         def hook(m: Any, args: tuple, kwargs: dict) -> Any:
             if st["mode"] == "record":
@@ -527,9 +603,19 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 st["mass"][L] = mass_of(m, hs, kwargs, L)
                 return None
             cols = st.get("cols", {}).get(L) if st["mode"] == "mask" else None
+            if cols is not None and phase is not None and PHASE_ROWS["grasped"] is not None:
+                g = torch.zeros(cols.shape[0], dtype=torch.bool, device=cols.device)
+                gr = torch.as_tensor(PHASE_ROWS["grasped"], dtype=torch.bool, device=cols.device)
+                g[: len(gr)] = gr
+                on = g if phase == "post" else ~g
+                cols = cols & on[:, None]
+                if L == 0:
+                    stats["phase_rows_on"] += float(on.float().mean())
             if cols is None:
                 if keep_zero:  # the expert layers share one config: never leave a stale "sc_zero_reads" on
                     m.config._attn_implementation = "eager"
+                if attn_log:
+                    log_attn(m, args, kwargs, L)
                 return None
             am = kwargs["attention_mask"].clone()
             P = st["P"]
@@ -550,6 +636,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             if mass_swap is not None:
                 am = mass_swap_mask(m, args[0] if args else kwargs["hidden_states"], kwargs, L, am)
             kwargs["attention_mask"] = am
+            if attn_log:
+                log_attn(m, args, kwargs, L)
             return args, kwargs
 
         return hook
@@ -627,6 +715,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         if st["off"]:
             return orig_denoise(*a, **kw)
         past_key_values = kw["past_key_values"] if "past_key_values" in kw else a[pkv_pos]
+        if attn_log:
+            st["cache"] = past_key_values
 
         def call(cache: Any) -> Any:
             if "past_key_values" in kw:
@@ -654,6 +744,15 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                           alt_cache("base", {"prefix": base_prefix}) if base_prefix is not None else past_key_values)
             if vg_on:
                 base_cache = vguide_cache(base_cache)
+            if st.get("chunk_neg"):  # chunk_guide's negative sample: region cells read the edited pass
+                if "cgneg" not in st["alt"]:
+                    cg = chunk_guide
+                    st["alt"]["cgneg"] = swap_cache(
+                        base_cache, alt_cache(-3, {"prefix": cg["prefix"]}),
+                        fixed_cols({"mask": [{"region": cg.get("region", "cam2"),
+                                              "layers": cg.get("layers", list(range(8, 18)))}]}),
+                        tuple(cg.get("attrs", ("values",))))
+                base_cache = st["alt"]["cgneg"]
             v = call(base_cache)
             stats["keep_only_steps"] += 1
             if dim_keep is not None:  # these action dims come from a second pass that reads only dim_keep's cells
@@ -790,18 +889,40 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         stats["cag_calls"] += 1
         return a_u + float(cag["omega"]) * (a_c - a_u)
 
+    def sample_chunk_guide(images: Any, img_masks: Any, tokens: Any, masks: Any, *rest: Any, noise: Any = None,
+                           num_steps: Any = None, **kw: Any) -> Any:
+        """chunk_guide: a = a⁺ + w (a⁺ − a⁻) on the first dims, a⁺ / a⁻ two full samples from the same noise."""
+        if noise is None:
+            cfg = model.config
+            noise = model.sample_noise((tokens.shape[0], cfg.chunk_size, cfg.max_action_dim), tokens.device)
+        a_p = orig_sample(images, img_masks, tokens, masks, *rest, noise=noise, num_steps=num_steps, **kw)
+        st["chunk_neg"] = True
+        try:
+            a_n = orig_sample(images, img_masks, tokens, masks, *rest, noise=noise, num_steps=num_steps, **kw)
+        finally:
+            st["chunk_neg"] = False
+        d = int(chunk_guide.get("dims", 6))
+        out = a_p.clone()
+        out[..., :d] = a_p[..., :d] + float(chunk_guide["w"]) * (a_p[..., :d] - a_n[..., :d])
+        stats["chunk_guide_calls"] += 1
+        stats["chunk_guide_da"] += float((a_p[..., :d] - a_n[..., :d]).float().norm(dim=-1).mean())
+        return out
+
     handles = [expert[L].self_attn.register_forward_pre_hook(pre_hook(L), with_kwargs=True) for L in range(N_LAYERS)]
     model.embed_prefix = embed_wrapped
     model.denoise_step = denoise_wrapped
     pwe.forward = pwe_forward
     if cag:
         model.sample_actions = sample_cag
+    if chunk_guide:
+        assert keep_only is not None, "chunk_guide is implemented on the keep_only path"
+        model.sample_actions = sample_chunk_guide
 
     def detach() -> None:
         for h in handles:
             h.remove()
         del model.embed_prefix, model.denoise_step, pwe.forward
-        if cag:
+        if cag or chunk_guide:
             del model.sample_actions
 
     policy._guide_detach = detach

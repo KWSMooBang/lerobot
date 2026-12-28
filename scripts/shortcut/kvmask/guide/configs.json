@@ -6655,6 +6655,243 @@
    }
   ]
  },
+ "kow_chunkg_w1": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "chunk_guide": {
+   "w": 1.0,
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "attrs": [
+    "values"
+   ],
+   "dims": 6
+  }
+ },
+ "kow_chunkg_w2": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "chunk_guide": {
+   "w": 2.0,
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "attrs": [
+    "values"
+   ],
+   "dims": 6
+  }
+ },
+ "kow_chunkg_w05": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "chunk_guide": {
+   "w": 0.5,
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "attrs": [
+    "values"
+   ],
+   "dims": 6
+  }
+ },
+ "kow_psgvg_w5": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "terms": [
+   {
+    "prefix": [
+     {
+      "rows": "cam1",
+      "cols": "name"
+     }
+    ],
+    "ref": "full",
+    "w": 5.0
+   }
+  ]
+ },
+ "kow_psgvg_w25": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "terms": [
+   {
+    "prefix": [
+     {
+      "rows": "cam1",
+      "cols": "name"
+     }
+    ],
+    "ref": "full",
+    "w": 2.5
+   }
+  ]
+ },
  "ko_cam1": {
   "keep_only": [
    {
@@ -6704,5 +6941,300 @@
     ]
    }
   ]
+ },
+ "kvrec_cam1_LO": {
+  "kv_record": {
+   "region": "cam1",
+   "path": "/outputs/VLA-activation-masking-train/kvmask/guide/shortcut_analysis/mask_vs_replace/kv_src/cam1_mean_LO.pt",
+   "mode": "mean"
+  },
+  "attn_log": true
+ },
+ "kvrec_cam1_LG_first": {
+  "kv_record": {
+   "region": "cam1",
+   "path": "/outputs/VLA-activation-masking-train/kvmask/guide/shortcut_analysis/mask_vs_replace/kv_src/cam1_first_LG.pt",
+   "mode": "first"
+  }
+ },
+ "kvmean_cam1": {
+  "kv_replace": {
+   "region": "cam1",
+   "path": "/outputs/VLA-activation-masking-train/kvmask/guide/shortcut_analysis/mask_vs_replace/kv_src/cam1_mean_LO.pt"
+  }
+ },
+ "kvirr_cam1": {
+  "kv_replace": {
+   "region": "cam1",
+   "path": "/outputs/VLA-activation-masking-train/kvmask/guide/shortcut_analysis/mask_vs_replace/kv_src/cam1_first_LG.pt"
+  }
+ },
+ "kow_pre": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "phase": "pre"
+ },
+ "kow_post": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "phase": "post"
+ },
+ "att_base": {
+  "attn_log": true
+ },
+ "att_ko_wall": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "attn_log": true
+ },
+ "att_ko_cam1": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "attn_log": true
+ },
+ "att_kvmean_cam1": {
+  "kv_replace": {
+   "region": "cam1",
+   "path": "/outputs/VLA-activation-masking-train/kvmask/guide/shortcut_analysis/mask_vs_replace/kv_src/cam1_mean_LO.pt"
+  },
+  "attn_log": true
+ },
+ "full_vgw_g075": {
+  "keep_only": [
+   {
+    "region": "all",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 0.75,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true
+  }
+ },
+ "koimg_vgw_g075": {
+  "keep_only": [
+   {
+    "region": "cam1",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 0.75,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true
+  }
  }
 }
