@@ -53,6 +53,7 @@ class Episode:
     gen: torch.Generator | None = None  # batched: per-episode generator
     calls: int = 0
     grasped: bool = False  # an earlier served chunk held a gripper-close command (action[6] > 0)
+    last_grip: float = -1.0  # gripper command of the last executed action (+1 close, -1 open; start open)
 
 
 @dataclass
@@ -369,12 +370,14 @@ class Engine:
         gh = sys.modules.get("guide_hooks")  # KV-masking guide: per-row grasp phase for spec "phase"
         if gh is not None:
             gh.PHASE_ROWS["grasped"] = [ep.grasped for ep in eps]
+            gh.PHASE_ROWS["gripopen"] = [ep.last_grip <= 0 for ep in eps]
         with torch.inference_mode():
             chunk = self.l.policy.predict_action_chunk(batch, noise=noise)[:, : self.n]
         acts = self._post(chunk)
         out = []
         for i, (ep, (_, _, _, step)) in enumerate(zip(eps, rows, strict=True)):
             ep.grasped = ep.grasped or bool((acts[i][..., 6] > 0).any())
+            ep.last_grip = float(acts[i][-1, 6])  # the whole chunk is executed before this episode queries again
             ep.calls += 1
             out.append(self._serve(ep, acts[i], step))
         return out

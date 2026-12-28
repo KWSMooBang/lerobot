@@ -65,7 +65,7 @@ import torch
 from ko_hooks import REGIONS, region_masks
 
 N_LAYERS = 18
-EXTRA_REGIONS = ("all", "name", "bos", "content", "target")
+EXTRA_REGIONS = ("all", "name", "bos", "content", "target", "textnb")
 # "target": the tokens of the instruction's FIRST noun phrase (the manipulated object: "alphabet soup", "black bowl")
 # "content": the instruction tokens minus pure function words (dual-view spec 2.2; spatial words / verbs stay in)
 FUNCTION_WORDS = {"the", "a", "an", "and", "it", "of", "to"}
@@ -143,9 +143,13 @@ def name_mask(tk: Any, tokens: Any, masks: Any, plen: int, first_only: bool = Fa
 
 
 _ZERO_STATE: dict[str, Any] = {"st": None, "ecfg": None}
+# smoke / calibration: set to a list to collect every vguide "cgate" conflict value d (per row and denoising step)
+GATE_TRACE: list | None = None
 # Per-row phase gate set by the policy server (serve/engine.py) before each batched call: list of bool, True = this
 # row's episode has already issued its first gripper-close command (grasp phase). Used by spec "phase".
-PHASE_ROWS: dict[str, Any] = {"grasped": None}
+# "gripopen": list of bool, True = the row's last executed gripper command was open (action[6] <= 0; +1 = close),
+# used by vguide "opengrip".
+PHASE_ROWS: dict[str, Any] = {"grasped": None, "gripopen": None}
 
 
 def _register_zero_reads() -> None:
@@ -255,6 +259,13 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # "attn_log": true: accumulate the action rows' attention mass on each region per expert layer (stats
     # attn_<region>_L<l> / attn_calls = mean over calls of the head / row mean; after any masking)
     attn_log = bool(spec.get("attn_log"))
+    # "ground_route": {"layers": [8..15], "lam": λ, "s": [s_lo, s_hi], "cols": ["cam1", "textnb"], "top": 0.1}: VLM
+    # grounding-certainty soft routing. In the prefix pass, per sample, the target noun-phrase tokens' attention
+    # (head / token mean) on the image patches in those VLM layers gives s = wrist share (wrist / (wrist + agentview))
+    # × wrist concentration (mass of the top `top` fraction of the normalised wrist map), averaged over the layers;
+    # c = clip((s − s_lo) / (s_hi − s_lo)); the expert's logits on the "cols" regions get −λ · c in every layer
+    # (use with keep_only cam1 + cam2 + textnb: <bos> always blocked, c → 1 ≈ wrist only)
+    ground = spec.get("ground_route")
     dims = int(spec.get("dims", 6))
     st: dict[str, Any] = {"k": 0, "mode": None, "off": False, "ebias_flux": {}, "zops": {}, "ezops": {}}
     _ZERO_STATE["st"] = st
@@ -270,7 +281,29 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             st["prefix_kw"] = dict(kw)
             st["alt"] = {}
             st["ebias_flux"] = {}
-            res = orig_pwe_forward(*a, **kw)
+            ghs = []
+            if ground:
+                st["gr_s"] = []
+                for Lg in ground.get("layers", list(range(8, 16))):
+                    ghs.append(vlm_layers[Lg].self_attn.register_forward_pre_hook(ground_hook, with_kwargs=True))
+            try:
+                res = orig_pwe_forward(*a, **kw)
+            finally:
+                for h in ghs:
+                    h.remove()
+            if ground:
+                s_ = torch.stack(st["gr_s"]).mean(0)  # (B,)
+                lo, hi = ground["s"]
+                c_ = ((s_ - lo) / (hi - lo)).clamp(0, 1)
+                cm = torch.zeros_like(st["reg"]["all"])
+                for r in ground.get("cols", ["cam1", "textnb"]):
+                    cm = cm | st["reg"][r]
+                st["ground_bias"] = -float(ground["lam"]) * c_[:, None] * cm.float()
+                stats["ground_s"] += float(s_.mean())
+                stats["ground_c"] += float(c_.mean())
+                stats["ground_calls"] += 1
+                if GATE_TRACE is not None:
+                    GATE_TRACE.extend(s_.tolist())
             cache = res[1]
             if kv_record:
                 reg = st["reg"][kv_record.get("region", "cam1")]
@@ -303,6 +336,37 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 stats["kv_replace_calls"] += 1
             return res
         return orig_pwe_forward(*a, **kw)
+
+    def ground_hook(m: Any, args: tuple, kwargs: dict) -> None:
+        """VLM prefix layer pre-hook (ground_route): target-noun rows → image columns attention, s per sample."""
+        from transformers.models.gemma.modeling_gemma import apply_rotary_pos_emb
+
+        hs = args[0] if args else kwargs["hidden_states"]
+        q = m.q_proj(hs).view(*hs.shape[:-1], -1, m.head_dim).transpose(1, 2)
+        k = m.k_proj(hs).view(*hs.shape[:-1], -1, m.head_dim).transpose(1, 2)
+        cos, sin = kwargs["position_embeddings"]
+        q, k = apply_rotary_pos_emb(q, k, cos, sin)
+        k = k.repeat_interleave(q.shape[1] // k.shape[1], 1)
+        tgt = st["reg"]["target"]  # (B, P)
+        out = []
+        for i in range(hs.shape[0]):
+            rows = tgt[i].nonzero()[:, 0]
+            if len(rows) == 0:
+                out.append(torch.zeros((), device=hs.device))
+                continue
+            lg = (q[i][:, rows].float() @ k[i].float().transpose(-1, -2)) * m.scaling
+            am = kwargs["attention_mask"]
+            if am is not None:
+                lg = lg + am[i][:, rows].float()
+            pr = lg.softmax(-1).mean((0, 1))  # (P,)
+            w, av = pr[st["reg"]["cam2"][i]], pr[st["reg"]["cam1"][i]]
+            mw, ma = w.sum(), av.sum()
+            share = mw / (mw + ma + 1e-9)
+            p = w / (mw + 1e-9)
+            kk = max(1, int(round(float(ground.get("top", 0.1)) * p.numel())))
+            out.append(share * p.topk(kk).values.sum())
+        st["gr_s"].append(torch.stack(out))
+        return None
 
     def save_record() -> None:
         if "rec_k" in st and st["rec_n"]:
@@ -407,7 +471,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             stats["l7res_builds"] += 1
         return st["alt"]["l7"]
 
-    def vguide_cache(base: Any) -> Any:
+    def vguide_cache(base: Any, rowscale: Any = None) -> Any:
         """The prefix KV with value (and key) guidance on the vguide region / layers; built once per sample_actions
         call. γ_V per layer = "gamma", or with "homeo": {"r", "min", "max"} per sample clip(r / F, min, max), F =
         ‖ΔV_region‖_F / ‖V⁺_region‖_F (relative instruction flux, logged as vg_F_L<l>); "omega": 18 per-layer weights
@@ -416,7 +480,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         sample z-score (clipped) of the mean over layers_s of ‖ΔV_i‖ / ‖V⁺_i‖."""
         import copy
 
-        if "vg" not in st["alt"]:
+        if "vg" not in st["alt"] or rowscale is not None:  # rowscale (B,): per-row γ multiplier, rebuilt each call
             g = vguide
             alt = alt_cache(-1, {"prefix": g["prefix"]})
             out = copy.deepcopy(base)
@@ -437,6 +501,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 else:
                     gv = float(g["gamma"])
                 gv = gv * wl
+                if rowscale is not None:
+                    gv = gv * rowscale.float().to(vp.device)[:, None, None, None]
                 gk = ak * gv if ak is not None else float(g.get("gamma_k", 0.0)) * wl
                 for attr, gam in (("values", gv), ("keys", gk)):
                     if isinstance(gam, float) and gam == 0.0:
@@ -468,8 +534,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 for L in fx.get("layers", list(range(8, 18))):
                     st["ebias_flux"][L] = bias
                 stats["flux_zabs"] += float((z.abs() * m).sum() / m.sum().clamp(min=1))
-            st["alt"]["vg"] = out
             stats["vguide_builds"] += 1
+            if rowscale is not None:
+                return out
+            st["alt"]["vg"] = out
         return st["alt"]["vg"]
 
     def topk_cols(plain: Any) -> Any:
@@ -514,6 +582,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         txt = st["reg"]["text"]  # first text column = <bos> (attention-sink candidate, no instruction content)
         first = txt.float().argmax(-1)
         st["reg"]["bos"] = torch.zeros_like(txt).scatter_(1, first[:, None], True) & txt.any(-1, keepdim=True)
+        st["reg"]["textnb"] = txt & ~st["reg"]["bos"]  # every text column but <bos>
         st["reg"]["name"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1]).to(pad.device) & pad.bool()
         st["reg"]["target"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1], first_only=True).to(
             pad.device) & pad.bool()
@@ -579,6 +648,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
 
     def expert_bias(L: int) -> Any:
         eb = st["ebias_flux"].get(L)
+        if ground and st.get("ground_bias") is not None:
+            eb = st["ground_bias"] if eb is None else eb + st["ground_bias"]
         for c in logit_bias or []:
             if L in c["layers"]:
                 b = st["reg"][c["region"]].float() * float(c["beta"])
@@ -742,7 +813,42 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             # those denoising steps read the guided cache, the rest the plain one
             base_cache = (l7res_cache() if l7res is not None else
                           alt_cache("base", {"prefix": base_prefix}) if base_prefix is not None else past_key_values)
-            if vg_on:
+            if vg_on and (vguide.get("cgate") is not None or vguide.get("opengrip")):
+                # per-row γ: "opengrip" = γ only on rows whose last executed gripper command was open (else plain
+                # keep-only); "cgate": [d_lo, d_hi] = γ · clip((d − d_lo) / (d_hi − d_lo)), d = 1 − cos(v⁺, v⁻) over
+                # the chunk's first `dims` dims, v⁺ = the plain keep-only pass, v⁻ = the same pass reading the vguide
+                # region / layers' values from the prefix-edited pass (2 extra expert passes)
+                B = st["reg"]["all"].shape[0]
+                rs = torch.ones(B, device=st["reg"]["all"].device)
+                v_plain = None
+                if vguide.get("opengrip"):
+                    go = PHASE_ROWS.get("gripopen")
+                    o = torch.ones(B, dtype=torch.bool, device=rs.device)
+                    if go is not None:
+                        o[: len(go)] = torch.as_tensor(go, dtype=torch.bool, device=rs.device)
+                    rs = rs * o.float()
+                if vguide.get("cgate") is not None:
+                    lo, hi = vguide["cgate"]
+                    v_plain = call(base_cache)
+                    cells = fixed_cols({"mask": [{"region": vguide.get("region", "cam2"),
+                                                  "layers": vguide.get("layers", list(range(8, 18)))}]})
+                    v_m = call(swap_cache(base_cache, alt_cache(-1, {"prefix": vguide["prefix"]}), cells, ("values",)))
+                    a_, b_ = v_plain[..., :dims].float().flatten(1), v_m[..., :dims].float().flatten(1)
+                    dct = 1 - torch.nn.functional.cosine_similarity(a_, b_, dim=-1)
+                    rs = rs * ((dct - lo) / (hi - lo)).clamp(0, 1)
+                    stats["cgate_d"] += float(dct.mean())
+                    stats["cgate_d2"] += float(dct.pow(2).mean())
+                    if GATE_TRACE is not None:
+                        GATE_TRACE.extend(dct.tolist())
+                stats["vg_rowscale"] += float(rs.mean())
+                stats["vg_rowscale_n"] += 1
+                if v_plain is not None and float(rs.abs().max()) == 0.0:
+                    vg_on, base_cache = False, None
+                else:
+                    base_cache = vguide_cache(base_cache, rowscale=rs)
+                if base_cache is None:
+                    v = v_plain
+            elif vg_on:
                 base_cache = vguide_cache(base_cache)
             if st.get("chunk_neg"):  # chunk_guide's negative sample: region cells read the edited pass
                 if "cgneg" not in st["alt"]:
@@ -753,7 +859,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                                               "layers": cg.get("layers", list(range(8, 18)))}]}),
                         tuple(cg.get("attrs", ("values",))))
                 base_cache = st["alt"]["cgneg"]
-            v = call(base_cache)
+            if base_cache is not None:
+                v = call(base_cache)
             stats["keep_only_steps"] += 1
             if dim_keep is not None:  # these action dims come from a second pass that reads only dim_keep's cells
                 dk = fixed_cols({"mask": dim_keep["keep_only"]})
@@ -809,10 +916,13 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 if "gate" in t:
                     lo, hi = t["gate"]
                     m = int(t.get("gate_rows", 5))
-                    a, b = ref[:, :m, :3].float().flatten(1), vi[:, :m, :3].float().flatten(1)
+                    gd = int(t.get("gate_dims", 3))  # 3 = xyz (default), 6 = every guided motion dim
+                    a, b = ref[:, :m, :gd].float().flatten(1), vi[:, :m, :gd].float().flatten(1)
                     c = 1 - torch.nn.functional.cosine_similarity(a, b, dim=-1)
                     w = w * ((c - lo) / (hi - lo)).clamp(0, 1)
                     stats["gate_c"] += float(c.mean())
+                    if GATE_TRACE is not None:
+                        GATE_TRACE.extend(c.tolist())
                     stats["gate_on"] += float((w > 0).float().mean())
                 vb = out[..., :dims].float()
                 if t.get("ortho"):
