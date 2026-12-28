@@ -180,6 +180,12 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     tk = load_tokenizer()
     terms = [dict(t) for t in spec.get("terms", [])]
     cag = spec.get("cag")
+    # "chunk_guide": {"w", "prefix", "region" (cam2), "layers" (8-17), "attrs" (["values"]), "dims" (6)}: CAG-style
+    # guidance on the final action chunk: a = a⁺ + w (a⁺ − a⁻) on the first `dims` dims (the rest = a⁺), a⁺ = the
+    # plain sample (keep_only etc. as configured), a⁻ = a second full sample from the same noise whose expert reads,
+    # on those region cells / layers, the `attrs` of the prefix-edited pass (V⁻) instead of the plain cache
+    chunk_guide = spec.get("chunk_guide")
+    assert not (chunk_guide and cag), "chunk_guide and cag are exclusive"
     regions = (*REGIONS, *EXTRA_REGIONS)
     for t in terms:
         if "rand" in t:
@@ -654,6 +660,15 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                           alt_cache("base", {"prefix": base_prefix}) if base_prefix is not None else past_key_values)
             if vg_on:
                 base_cache = vguide_cache(base_cache)
+            if st.get("chunk_neg"):  # chunk_guide's negative sample: region cells read the edited pass
+                if "cgneg" not in st["alt"]:
+                    cg = chunk_guide
+                    st["alt"]["cgneg"] = swap_cache(
+                        base_cache, alt_cache(-3, {"prefix": cg["prefix"]}),
+                        fixed_cols({"mask": [{"region": cg.get("region", "cam2"),
+                                              "layers": cg.get("layers", list(range(8, 18)))}]}),
+                        tuple(cg.get("attrs", ("values",))))
+                base_cache = st["alt"]["cgneg"]
             v = call(base_cache)
             stats["keep_only_steps"] += 1
             if dim_keep is not None:  # these action dims come from a second pass that reads only dim_keep's cells
@@ -790,18 +805,40 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         stats["cag_calls"] += 1
         return a_u + float(cag["omega"]) * (a_c - a_u)
 
+    def sample_chunk_guide(images: Any, img_masks: Any, tokens: Any, masks: Any, *rest: Any, noise: Any = None,
+                           num_steps: Any = None, **kw: Any) -> Any:
+        """chunk_guide: a = a⁺ + w (a⁺ − a⁻) on the first dims, a⁺ / a⁻ two full samples from the same noise."""
+        if noise is None:
+            cfg = model.config
+            noise = model.sample_noise((tokens.shape[0], cfg.chunk_size, cfg.max_action_dim), tokens.device)
+        a_p = orig_sample(images, img_masks, tokens, masks, *rest, noise=noise, num_steps=num_steps, **kw)
+        st["chunk_neg"] = True
+        try:
+            a_n = orig_sample(images, img_masks, tokens, masks, *rest, noise=noise, num_steps=num_steps, **kw)
+        finally:
+            st["chunk_neg"] = False
+        d = int(chunk_guide.get("dims", 6))
+        out = a_p.clone()
+        out[..., :d] = a_p[..., :d] + float(chunk_guide["w"]) * (a_p[..., :d] - a_n[..., :d])
+        stats["chunk_guide_calls"] += 1
+        stats["chunk_guide_da"] += float((a_p[..., :d] - a_n[..., :d]).float().norm(dim=-1).mean())
+        return out
+
     handles = [expert[L].self_attn.register_forward_pre_hook(pre_hook(L), with_kwargs=True) for L in range(N_LAYERS)]
     model.embed_prefix = embed_wrapped
     model.denoise_step = denoise_wrapped
     pwe.forward = pwe_forward
     if cag:
         model.sample_actions = sample_cag
+    if chunk_guide:
+        assert keep_only is not None, "chunk_guide is implemented on the keep_only path"
+        model.sample_actions = sample_chunk_guide
 
     def detach() -> None:
         for h in handles:
             h.remove()
         del model.embed_prefix, model.denoise_step, pwe.forward
-        if cag:
+        if cag or chunk_guide:
             del model.sample_actions
 
     policy._guide_detach = detach

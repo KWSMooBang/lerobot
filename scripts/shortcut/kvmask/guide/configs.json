@@ -6654,5 +6654,164 @@
     "w": 4.0
    }
   ]
+ },
+ "kow_chunkg_w1": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "chunk_guide": {
+   "w": 1.0,
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "attrs": [
+    "values"
+   ],
+   "dims": 6
+  }
+ },
+ "kow_chunkg_w2": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "chunk_guide": {
+   "w": 2.0,
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "attrs": [
+    "values"
+   ],
+   "dims": 6
+  }
+ },
+ "kow_chunkg_w05": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "chunk_guide": {
+   "w": 0.5,
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "attrs": [
+    "values"
+   ],
+   "dims": 6
+  }
  }
 }
