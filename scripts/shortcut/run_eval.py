@@ -615,6 +615,40 @@ def seg_render(sim: Any, camera: str, hw: tuple[int, int] = (256, 256)) -> np.nd
     return table[ids]
 
 
+TOK_CAM = {"robot0_eye_in_hand": ("wrist", "image2"), "agentview": ("agentview", "image")}
+TOK_GRID = 16  # SigLIP 224 px / patch 14: 16 × 16 tokens per camera, row-major
+
+
+def token_coverage(sim: Any, obs: dict, vis_cfg: dict, vgeoms: dict, check: bool = False) -> dict[str, list]:
+    """T108: {"target@wrist": 256 floats, ...}: the fraction of each image token's patch covered by the object
+    (vis_cfg objs[0] = target, objs[1] = partner), on the image the policy reads: the camera's raw render at the
+    observation size, rotated 180° as the LIBERO env processor does (flip H and W), cut into 16 × 16 patches
+    (the policy's resize to 224 maps a 256² image's 16-px blocks onto its 14-px patches). With check: the camera's RGB
+    render at that size must equal the observation's raw pixels (same orientation), else stop."""
+    out: dict[str, list] = {}
+    for c in vis_cfg["cams"]:
+        cam, key = TOK_CAM[c]
+        raw = np.asarray(obs["pixels"][key])
+        h, w = raw.shape[:2]
+        assert h % TOK_GRID == 0 and w % TOK_GRID == 0, raw.shape
+        if check:
+            from robosuite.utils.binding_utils import _MjSim_render_lock
+
+            ctx = sim._render_context_offscreen
+            with _MjSim_render_lock:
+                ctx.render(width=w, height=h, camera_id=sim.model.camera_name2id(c), segmentation=False)
+                rgb = ctx.read_pixels(w, h, depth=False, segmentation=False)
+            d_same = float(np.abs(rgb.astype(np.int16) - raw.astype(np.int16)).mean())
+            d_flip = float(np.abs(rgb[::-1, ::-1].astype(np.int16) - raw.astype(np.int16)).mean())
+            print(f"[tok-check] {c} {h}x{w} |render - obs| same {d_same:.3f} rot180 {d_flip:.3f}", flush=True)
+            assert d_same < 1.0 < d_flip, f"segmentation orientation check failed: {d_same} {d_flip}"
+        seg = seg_render(sim, c, (h, w))[::-1, ::-1]
+        for name, o in zip(("target", "partner"), vis_cfg["objs"]):
+            m = ((seg[..., 0] == 5) & np.isin(seg[..., 1], vgeoms[o])).astype(np.float32)
+            out[f"{name}@{cam}"] = m.reshape(TOK_GRID, h // TOK_GRID, TOK_GRID, w // TOK_GRID).mean((1, 3)).ravel().tolist()
+    return out
+
+
 def run_episode(
     env: Any,
     policy: Any,
@@ -678,6 +712,7 @@ def run_episode(
         vgeoms = {o: _subtree_geoms(vsim, o) for o in vis_cfg["objs"]}
     if (ph0 := sys.modules.get("patch_hooks")) is not None:
         ph0.CALL_STATE.pop("cos", None)  # T107: per-call cosine log of this episode only
+    ah = sys.modules.get("attn_hooks")  # T108: action-expert attention log / mass-match (SC_ATTN)
     while not done:
         tic = time.perf_counter()
         if vis is not None and len(getattr(policy, "_action_queue", ())) == 0:
@@ -686,6 +721,12 @@ def run_episode(
                 seg = seg_render(vsim, c, tuple(vis_cfg.get("hw", (128, 128))))
                 for o in vis_cfg["objs"]:
                     vis[f"{o}@{c}"].append(int(((seg[..., 0] == 5) & np.isin(seg[..., 1], vgeoms[o])).sum()))
+        if ah is not None and len(getattr(policy, "_action_queue", ())) == 0:
+            tok = {}
+            if vis_cfg is not None and vis_cfg.get("tok"):  # T108: per-token object coverage of the policy images
+                tok = token_coverage(vsim, obs, vis_cfg, vgeoms, check=n_step == 0)
+            ah.CALL_STATE.update(init=init_idx, step=n_step, ever_closed=ep.first_close is not None,
+                                 ever_grasped=any(ep.grasped), grasped=bool(ep.grasped and ep.grasped[-1]), tok=tok)
         batch = preprocess_observation(_batchify(obs))
         batch["task"] = [v.instruction]
         batch = env_pre(batch)
@@ -717,6 +758,8 @@ def run_episode(
     res = ep.result(t_policy)
     if moved is not None:
         res["move"] = moved
+    if ah is not None:  # T108: this episode's attention log
+        ah.end_episode(init_idx, res)
     if vis is not None:  # T107: pixels of each object per camera at every policy call (real env, call start)
         res["arrays"].update({f"vis:{k}": np.asarray(v, dtype=np.int32) for k, v in vis.items()})
     if ph0 is not None and ph0.CALL_STATE.get("cos"):  # T107: kv "log_cos" — (call step, layer, cos) per entry

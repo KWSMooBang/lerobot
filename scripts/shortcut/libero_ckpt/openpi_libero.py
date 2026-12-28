@@ -142,6 +142,16 @@ def load(ckpt: str, suite: str, n_action_steps: int, device: str = "cuda") -> tu
         import patch_hooks
 
         meta.update(patch_hooks.patch_from_env(policy, spec))
+    if spec := os.environ.get("SC_GUIDE"):  # T108: KV-masking guidance (kvmask/guide_hooks.py = VLA-eval 114d597e)
+        sys.path.insert(0, str(HERE.parent / "kvmask"))
+        import guide_hooks
+
+        meta.update(guide_hooks.guide_from_env(policy, spec))
+    if spec := os.environ.get("SC_ATTN"):  # T108: action-expert attention log / mass-match (after SC_GUIDE's hooks)
+        sys.path.insert(0, str(HERE.parent / "circuit"))
+        import attn_hooks
+
+        meta.update(attn_hooks.attn_from_env(policy, spec))
     tokenizer = load_tokenizer()
     env_cfg = LiberoEnvConfig(task=suite, observation_height=RES, observation_width=RES)  # openpi: 256
     env_pre, env_post = make_env_pre_post_processors(env_cfg=env_cfg, policy_cfg=cfg)

@@ -45,6 +45,7 @@ every job the target's / partner's pixels in both cameras per call (SC_VIS, 128�
   python phase45_pro_twin.py sets
   python phase45_pro_twin.py run --stage suff,harm --slots 6:3,7:3 [--conds a_wV,...]
   python phase45_pro_twin.py summary
+T108 (follow-up): run --stage suff --conds a_aKV,b_aKV,a_nw,b_nw · run --stage harm --conds h_aKV_all,h_aKV_lo,h_nw
 """
 
 from __future__ import annotations
@@ -77,6 +78,10 @@ N_HARM_PER_TASK = 25
 HSEL_INITS = list(range(25))
 HSEL2_INITS = list(range(25, 50))
 L8 = list(range(8, 18))
+L0_7 = list(range(8))
+# T108 (VLA-eval follow-up of Exp (1), 2026-12-28): the non-wrist counterparts of X_wKV, a separate Holm family
+T108_SUFF = ("a_aKV", "b_aKV", "a_nw", "b_nw")
+T108_HARM = ("h_aKV_all", "h_aKV_lo", "h_nw")
 ALL_L = list(range(18))
 VIS_HW = (128, 128)
 MIN_FREE_MIB = 12000
@@ -272,6 +277,9 @@ def suff_conds(sc: dict) -> dict[str, tuple[str | None, dict | None]]:
         out[f"{x}_rand"] = (x, patch(instr, [kv("cam2", L8, "v", rotate=107)]))
         out[f"{x}_wrong"] = (x, patch(instr, [kv("cam2", L8, "v")], src_instr=sc["wrong_instr"]))
     out["a_all"] = ("a", patch(instr, [kv("all", ALL_L, "kv")]))
+    for x in ("a", "b"):  # T108: agentview K+V L0-17 · agentview + text K+V L0-17 (= every prefix position but the wrist)
+        out[f"{x}_aKV"] = (x, patch(instr, [kv("cam1", ALL_L, "kv")]))
+        out[f"{x}_nw"] = (x, patch(instr, [kv("cam1", ALL_L, "kv"), kv("text", ALL_L, "kv")]))
     out["ceil_a"] = (None, None)  # physics = donor (a)'s scene (jobs_for: CEIL_MOVE)
     out["ceil_b"] = (None, None)  # physics = donor (b)'s scene
     return out
@@ -285,7 +293,11 @@ def harm_conds(sc: dict) -> dict[str, tuple[str | None, dict | None]]:
     return {"h_base": (None, None),
             "h_aKV": ("ood", patch(instr, [kv("cam1", L8, "kv")])),
             "h_text": ("ood", patch(instr, [kv("text", ALL_L, "kv")])),
-            "h_wV": ("ood", patch(instr, [kv("cam2", L8, "v", log_cos=True, log_name="wristV")]))}
+            "h_wV": ("ood", patch(instr, [kv("cam2", L8, "v", log_cos=True, log_name="wristV")])),
+            # T108: agentview K+V L0-17 · L0-7 · agentview + text K+V L0-17 (every prefix position but the wrist)
+            "h_aKV_all": ("ood", patch(instr, [kv("cam1", ALL_L, "kv")])),
+            "h_aKV_lo": ("ood", patch(instr, [kv("cam1", L0_7, "kv")])),
+            "h_nw": ("ood", patch(instr, [kv("cam1", ALL_L, "kv"), kv("text", ALL_L, "kv")]))}
 
 
 def twin_spec(donor: str, sc: dict, inits: list[int]) -> dict:
@@ -594,15 +606,19 @@ def summary(a: argparse.Namespace) -> None:
                   f"near_train {res['near_train'] if res['near_train'] is not None else float('nan'):5.1f} "
                   f"near_tgt {res['near_target'] if res['near_target'] is not None else float('nan'):5.1f}"
                   + (f" cos {res['cos_mid']:.3f}" if res["cos_mid"] is not None else ""), flush=True)
-    # Holm over the conditions of a stage, per metric (exact McNemar p vs the stage's base)
+    # Holm over the conditions of a stage, per metric (exact McNemar p vs the stage's base); T107's conditions and
+    # the T108 follow-up conditions are separate families (T108 was planned after T107's results)
+    t108 = set(T108_SUFF) | set(T108_HARM)
     for stage, base in (("suff", "base"), ("harm", "h_base")):
-        for m in ("succ", "reach"):
-            ks = sorted((k for k in out if k.startswith(stage + "/") and not k.endswith("/" + base)),
-                        key=lambda k: out[k][m]["p"])
-            run_max = 0.0
-            for i, k in enumerate(ks):
-                run_max = max(run_max, min(1.0, (len(ks) - i) * out[k][m]["p"]))
-                out[k][m]["p_holm"] = run_max
+        for fam in ("t107", "t108"):
+            for m in ("succ", "reach"):
+                ks = sorted((k for k in out if k.startswith(stage + "/") and not k.endswith("/" + base)
+                             and (k.split("/")[1] in t108) == (fam == "t108")), key=lambda k: out[k][m]["p"])
+                run_max = 0.0
+                for i, k in enumerate(ks):
+                    run_max = max(run_max, min(1.0, (len(ks) - i) * out[k][m]["p"]))
+                    out[k][m]["p_holm"] = run_max
+                    out[k][m]["holm_family"] = f"{stage}/{fam} ({len(ks)})"
     # per task (episode counts), the main conditions
     per_task: dict = {}
     for r in rows:
