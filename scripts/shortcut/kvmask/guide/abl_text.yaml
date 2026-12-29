@@ -1,0 +1,7 @@
+description: ko_cam1 text-split ablation (VLA-paper request) - PSG blocks PP-O / PP-S, seed 7, start states 0-24 (5-24 analysed, paired with runs/psg-*; 0-4 run first so every analysed start has the same in-env history as the psg runs); tasks chosen per run with --tasks
+defaults:
+  seed: 7
+  video: first:1
+jobs:
+  - {benchmark: psg_block, suite: PP-O, perturbation: psg, start_states: 0-24}
+  - {benchmark: psg_block, suite: PP-S, perturbation: psg, start_states: 0-24}
