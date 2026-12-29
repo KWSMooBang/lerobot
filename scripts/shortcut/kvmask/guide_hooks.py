@@ -65,7 +65,7 @@ import torch
 from ko_hooks import REGIONS, region_masks
 
 N_LAYERS = 18
-EXTRA_REGIONS = ("all", "name", "bos", "content", "target", "textnb")
+EXTRA_REGIONS = ("all", "name", "bos", "content", "target", "textnb", "textnotgt")
 # "target": the tokens of the instruction's FIRST noun phrase (the manipulated object: "alphabet soup", "black bowl")
 # "content": the instruction tokens minus pure function words (dual-view spec 2.2; spatial words / verbs stay in)
 FUNCTION_WORDS = {"the", "a", "an", "and", "it", "of", "to"}
@@ -587,6 +587,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         st["reg"]["target"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1], first_only=True).to(
             pad.device) & pad.bool()
         stats["target_found"] += float(st["reg"]["target"].any(-1).sum())
+        st["reg"]["textnotgt"] = st["reg"]["text"] & ~st["reg"]["target"]  # every text column but the target name
         st["reg"]["content"] = content_mask(st["reg"]["instr"], tk, tokens.cpu(), masks.cpu(),
                                             pad.shape[1]).to(pad.device) & pad.bool()
         stats["name_found"] += float(st["reg"]["name"].any(-1).sum())
