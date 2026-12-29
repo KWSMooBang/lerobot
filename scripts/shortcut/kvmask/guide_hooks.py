@@ -223,6 +223,14 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # pass reads a cache whose region values on those layers are V⁺ + γ (V⁺ − V⁻) (V⁻ = the alt prefix with the
     # prefix blocks), rescaled per token to ‖V⁺‖ if "norm" (KV-value guidance, one expert pass)
     vguide = spec.get("vguide")
+    # "vguide2": a second vguide (own prefix / region / layers / gamma / norm) applied on top of the first, its V⁻ from
+    # its own prefix-edited pass (e.g. text values, V⁻ = text → img blocked); "text_src": {"prefix": [...], "region":
+    # "text", "layers": [0..17], "attrs": ["keys", "values"]}: with keep_only, those cells of the expert's read come from
+    # the prefix-edited pass (e.g. text that never saw the images); the VLM pass the other cells come from is unchanged
+    vguide2 = spec.get("vguide2")
+    text_src = spec.get("text_src")
+    assert (vguide2 is None or vguide is not None) and (text_src is None or keep_only is not None), \
+        "vguide2 needs vguide, text_src needs keep_only"
     if vguide is not None and vguide.get("ortho"):
         assert not vguide.get("norm", True), "vguide ortho is used without the norm rescale (set norm false)"
     # "front_topk": {"k": 32, "layers": [8..17], "prefix": [...], "region": "cam1"} (with keep_only): per sample, the
@@ -498,7 +506,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             stats["l7res_builds"] += 1
         return st["alt"]["l7"]
 
-    def vguide_cache(base: Any, rowscale: Any = None) -> Any:
+    def vguide_cache(base: Any, rowscale: Any = None, g: Any = None, key: str = "vg") -> Any:
         """The prefix KV with value (and key) guidance on the vguide region / layers; built once per sample_actions
         call. γ_V per layer = "gamma", or with "homeo": {"r", "min", "max"} per sample clip(r / F, min, max), F =
         ‖ΔV_region‖_F / ‖V⁺_region‖_F (relative instruction flux, logged as vg_F_L<l>); "omega": 18 per-layer weights
@@ -507,8 +515,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         sample z-score (clipped) of the mean over layers_s of ‖ΔV_i‖ / ‖V⁺_i‖."""
         import copy
 
-        if "vg" not in st["alt"] or rowscale is not None:  # rowscale (B,): per-row γ multiplier, rebuilt each call
-            g = vguide
+        if key not in st["alt"] or rowscale is not None:  # rowscale (B,): per-row γ multiplier, rebuilt each call
+            g = vguide if g is None else g
             alt = alt_cache(-1, {"prefix": g["prefix"]})
             out = copy.deepcopy(base)
             reg = st["reg"][g.get("region", "cam2")]
@@ -561,11 +569,11 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 for L in fx.get("layers", list(range(8, 18))):
                     st["ebias_flux"][L] = bias
                 stats["flux_zabs"] += float((z.abs() * m).sum() / m.sum().clamp(min=1))
-            stats["vguide_builds"] += 1
+            stats[f"{key}uide_builds"] += 1
             if rowscale is not None:
                 return out
-            st["alt"]["vg"] = out
-        return st["alt"]["vg"]
+            st["alt"][key] = out
+        return st["alt"][key]
 
     def topk_cols(plain: Any) -> Any:
         """(B, P) bool: front_topk's chosen tokens, once per sample_actions call."""
@@ -878,6 +886,17 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                     v = v_plain
             elif vg_on:
                 base_cache = vguide_cache(base_cache)
+            if vg_on and vguide2 is not None and base_cache is not None:
+                base_cache = vguide_cache(base_cache, g=vguide2, key="vg2")
+            if text_src is not None and base_cache is not None:
+                tk = f"tsrc{int(vg_on)}"
+                if tk not in st["alt"]:
+                    st["alt"][tk] = swap_cache(
+                        base_cache, alt_cache(-4, {"prefix": text_src["prefix"]}),
+                        fixed_cols({"mask": [{"region": text_src.get("region", "text"),
+                                              "layers": text_src.get("layers", list(range(N_LAYERS)))}]}),
+                        tuple(text_src.get("attrs", ("keys", "values"))))
+                base_cache = st["alt"][tk]
             if st.get("chunk_neg"):  # chunk_guide's negative sample: region cells read the edited pass
                 if "cgneg" not in st["alt"]:
                     cg = chunk_guide
