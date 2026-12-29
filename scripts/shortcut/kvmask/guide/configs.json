@@ -8142,5 +8142,87 @@
     ]
    }
   ]
+ },
+ "kow_noinstr": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "base_prefix": [
+   {
+    "rows": "img",
+    "cols": "text"
+   }
+  ]
+ },
+ "kow_noinstr_v2": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "base_prefix": [
+   {
+    "rows": "img",
+    "cols": "instr"
+   }
+  ]
+ },
+ "g2_cam1_selfrec": {
+  "cam1_src": {
+   "mode": "selfrec"
+  }
+ },
+ "g2_cam1_frozen": {
+  "cam1_src": {
+   "mode": "frozen"
+  }
+ },
+ "g2_cam1_foreign": {
+  "cam1_src": {
+   "mode": "foreign",
+   "path": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/g2/first_obs_L-S.npz"
+  }
  }
 }

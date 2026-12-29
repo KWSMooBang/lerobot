@@ -54,6 +54,7 @@ class Episode:
     calls: int = 0
     grasped: bool = False  # an earlier served chunk held a gripper-close command (action[6] > 0)
     last_grip: float = -1.0  # gripper command of the last executed action (+1 close, -1 open; start open)
+    cam1_kv: Any = None  # guide spec "cam1_src": this episode's stored cam1 keys / values (per layer)
 
 
 @dataclass
@@ -371,8 +372,17 @@ class Engine:
         if gh is not None:
             gh.PHASE_ROWS["grasped"] = [ep.grasped for ep in eps]
             gh.PHASE_ROWS["gripopen"] = [ep.last_grip <= 0 for ep in eps]
+        cam1 = gh.CAM1_ROWS.get("mode") if gh is not None and hasattr(gh, "CAM1_ROWS") else None
+        if cam1 is not None:
+            self._cam1_prepare(gh, cam1, eps, obs, instr, batch, noise)
+            gh.CAM1_ROWS["src"] = [ep.cam1_kv for ep in eps] + [None] * k
         with torch.inference_mode():
             chunk = self.l.policy.predict_action_chunk(batch, noise=noise)[:, : self.n]
+        if cam1 is not None:
+            for i, ep in enumerate(eps):
+                if ep.cam1_kv is None:  # frozen: the first query's own prefix (t = 0 observation)
+                    ep.cam1_kv = gh.CAM1_ROWS["rec"][i]
+            gh.CAM1_ROWS["src"] = gh.CAM1_ROWS["rec"] = None
         acts = self._post(chunk)
         out = []
         for i, (ep, (_, _, _, step)) in enumerate(zip(eps, rows, strict=True)):
@@ -381,6 +391,39 @@ class Engine:
             ep.calls += 1
             out.append(self._serve(ep, acts[i], step))
         return out
+
+    def _cam1_prepare(self, gh: Any, mode: str, eps: list, obs: list, instr: list, batch: Any, noise: Any) -> None:
+        """Guide spec "cam1_src": fill ep.cam1_kv from a record-only call (same batch shape, output discarded, no RNG
+        draw). "selfrec" = the current observation every query (splice-path check, must equal base); "foreign" =
+        the first observation of another block's (task, start) (npz from render_first_obs.py, keyed by the episode
+        seed's task / start digits), once per episode; "frozen" needs no extra call."""
+        if mode == "frozen":
+            return
+        need = [i for i, ep in enumerate(eps) if mode == "selfrec" or ep.cam1_kv is None]
+        if not need:
+            return
+        if mode == "selfrec":
+            rbatch = batch
+        elif mode == "foreign":
+            if getattr(self, "_cam1_obs", None) is None:
+                z = np.load(gh.CAM1_ROWS["path"])
+                self._cam1_obs = {k: z[k] for k in ("image", "image2", "state", "task_ids", "starts")}
+            f = self._cam1_obs
+            robs = list(obs)
+            for i in need:
+                t, s0 = (eps[i].seed // 100) % 100, eps[i].seed % 100
+                ti = int(np.nonzero(f["task_ids"] == t)[0][0])
+                si = int(np.nonzero(f["starts"] == s0)[0][0])
+                robs[i] = {"image": f["image"][ti, si], "image2": f["image2"][ti, si], "state": f["state"][ti, si]}
+            rbatch = self.l.pre(self.wire_batch(robs, instr))
+        else:
+            raise ValueError(f"cam1_src mode {mode!r}")
+        gh.CAM1_ROWS["src"] = None
+        with torch.inference_mode():
+            self.l.policy.predict_action_chunk(rbatch, noise=noise.clone())
+        for i in need:
+            eps[i].cam1_kv = gh.CAM1_ROWS["rec"][i]
+        gh.CAM1_ROWS["rec"] = None
 
     def serve_from_queue(self, eid: str) -> np.ndarray:
         ep = self.episode(eid)

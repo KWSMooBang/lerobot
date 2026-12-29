@@ -150,6 +150,11 @@ GATE_TRACE: list | None = None
 # "gripopen": list of bool, True = the row's last executed gripper command was open (action[6] <= 0; +1 = close),
 # used by vguide "opengrip".
 PHASE_ROWS: dict[str, Any] = {"grasped": None, "gripopen": None}
+# spec "cam1_src": {"mode": "frozen" | "foreign" | "selfrec", "path": first-obs npz (foreign)}: the engine sets "mode" /
+# "path" from the spec, puts each row's stored cam1 keys / values in "src" (None = keep) before a call and reads every
+# row's own cam1 keys / values of that call's prefix pass from "rec" (the action expert's read only; the VLM prefix pass
+# itself is unchanged)
+CAM1_ROWS: dict[str, Any] = {"mode": None, "path": None, "src": None, "rec": None}
 
 
 def _register_zero_reads() -> None:
@@ -256,6 +261,9 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # saved tensors (all layers; attention to the region stays, its content changes)
     kv_replace = spec.get("kv_replace")
     kv_src = torch.load(kv_replace["path"]) if kv_replace else None
+    cam1_src = spec.get("cam1_src")
+    if cam1_src:
+        CAM1_ROWS["mode"], CAM1_ROWS["path"] = cam1_src["mode"], cam1_src.get("path")
     # "attn_log": true: accumulate the action rows' attention mass on each region per expert layer (stats
     # attn_<region>_L<l> / attn_calls = mean over calls of the head / row mean; after any masking)
     attn_log = bool(spec.get("attn_log"))
@@ -334,6 +342,25 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                         lay.keys[i][..., idx, :] = kv_src["k"][L].to(lay.keys.device, lay.keys.dtype)
                         lay.values[i][..., idx, :] = kv_src["v"][L].to(lay.values.device, lay.values.dtype)
                 stats["kv_replace_calls"] += 1
+            if cam1_src:
+                reg = st["reg"]["cam1"]
+                src = CAM1_ROWS.get("src")
+                rec = []
+                for i in range(reg.shape[0]):
+                    idx = reg[i].nonzero()[:, 0]
+                    rec.append((torch.stack([cache.layers[L].keys[i][..., idx, :] for L in range(N_LAYERS)]).clone(),
+                                torch.stack([cache.layers[L].values[i][..., idx, :] for L in range(N_LAYERS)]).clone()))
+                CAM1_ROWS["rec"] = rec
+                for i, sv in enumerate(src or []):
+                    if sv is None:
+                        continue
+                    idx = reg[i].nonzero()[:, 0]
+                    assert len(idx) == sv[0].shape[-2], "cam1_src: region size differs from the stored one"
+                    for L in range(N_LAYERS):
+                        cache.layers[L].keys[i][..., idx, :] = sv[0][L]
+                        cache.layers[L].values[i][..., idx, :] = sv[1][L]
+                    stats["cam1_spliced_rows"] += 1
+                stats["cam1_calls"] += 1
             return res
         return orig_pwe_forward(*a, **kw)
 
