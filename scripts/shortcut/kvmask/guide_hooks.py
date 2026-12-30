@@ -654,7 +654,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         attention mass between regions while keeping each region's internal distribution:
         "A" (wrist content, image mass): agentview masked, wrist logits + log((Z_w + Z_a) / Z_w) — the wrist gets the
         whole image mass ko_img gives both images; "B" (image content, wrist mass): both images + log(Z_w / (Z_w + Z_a))
-        — the images together get the mass ko_wall gives the wrist. Suffix logits untouched."""
+        — the images together get the mass ko_wall gives the wrist. Suffix logits untouched. "W" (keep_only wrist +
+        text): text and suffix logits + ls − logaddexp(lt, ls) (lt / ls = logsumexp of the text / suffix logits), so
+        the wrist mass is e^lw / (e^lw + e^ls) = the wrist-only (ko_wall) mass with the wrist's own distribution, and
+        text takes its share from the suffix at ko_cam1's text : suffix ratio (text masked → bias 0)."""
         from transformers.models.gemma.modeling_gemma import apply_rotary_pos_emb
 
         q = attn.q_proj(hs).view(*hs.shape[:-1], -1, attn.head_dim).transpose(1, 2)
@@ -672,6 +675,15 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         lwa = torch.logaddexp(lw, la)
         H, S = logits.shape[1], logits.shape[2]
         out = am.float().expand(am.shape[0], H, S, am.shape[-1]).clone()
+        if mass_swap == "W":
+            tx = st["reg"]["text"][:, None, None, :]
+            lt = logits[..., :P].masked_fill(~tx, neg).logsumexp(-1)
+            ls = logits[..., P:].logsumexp(-1)
+            b = (ls - torch.logaddexp(lt, ls))[..., None]  # (B, H, S, 1), ≤ 0
+            out[..., :P] = out[..., :P] + tx.float() * b
+            out[..., P:] = out[..., P:] + b
+            stats["wmass_bias"] += float(b.mean())
+            return out.to(am.dtype)
         pre = out[..., :P]
         if mass_swap == "A":
             pre = torch.where(a, torch.full_like(pre, float(OPENPI_ATTENTION_MASK_VALUE)), pre)
