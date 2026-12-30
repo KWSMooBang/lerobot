@@ -8,7 +8,8 @@ Closed-loop patching (SC_PATCH = JSON spec): at every policy call that starts a 
 is also preprocessed with the source instruction (spec["source_map"][instruction]); the policy's chunk is then
 generated from A's context with the regions / layers (blocks) / denoising steps of the spec taken from B's
 (patch_lib). spec["when"] = "pre" / "post" restricts patching to calls where nothing / something is held
-(run_eval's CALL_STATE, as in phase26_patch).
+(run_eval's CALL_STATE, as in phase26_patch). Specs with "p48": true go to patch_p48 (T110), which also gets the
+resample prompt C (spec["alt_map"], T105's per-episode rule) as policy._sc_alt.
 """
 
 from __future__ import annotations
@@ -43,6 +44,13 @@ class RenamePre:
             src = self.patch["source_map"].get(b["task"][0])
             assert src is not None, f"no source for {b['task'][0]!r}"
             self.policy._sc_src = self.pre(dict(b, task=[src]))  # B first: A's pack state stays cached
+            if self.patch.get("p48") and b["task"][0] in self.patch.get("alt_map", {}):  # T110: resample prompt C
+                import patch_p48
+
+                alt = patch_p48.alt_instruction(self.patch, b["task"][0])
+                self.policy._sc_alt = self.pre(dict(b, task=[alt]))
+                patch_p48.ALT_SEEN.setdefault(alt, 0)
+                patch_p48.ALT_SEEN[alt] += 1
         return self.pre(b)
 
 
@@ -86,9 +94,14 @@ def load(ckpt: str, suite: str, n_action_steps: int, device: str = "cuda") -> tu
         sys.path.insert(0, str(HERE))
         sys.path.insert(0, str(HERE.parent / "circuit"))
         import patch_hooks  # noqa: F401  (run_eval then keeps patch_hooks.CALL_STATE up to date)
-        import patch_lib
+        if patch.get("p48"):  # T110 (phase48): the T105 paper protocol for these models
+            import patch_p48
 
-        patch_lib.attach(policy, kind, patch, os.environ.get("SC_PATCH_LOG"))
+            patch_p48.attach(policy, kind, patch, os.environ.get("SC_PATCH_LOG"))
+        else:
+            import patch_lib
+
+            patch_lib.attach(policy, kind, patch, os.environ.get("SC_PATCH_LOG"))
         meta["patch"] = patch
     from common import load_tokenizer
 
