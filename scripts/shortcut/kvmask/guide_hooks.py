@@ -263,6 +263,22 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     text_src = spec.get("text_src")
     assert (vguide2 is None or vguide is not None) and (text_src is None or keep_only is not None), \
         "vguide2 needs vguide, text_src needs keep_only"
+    # "v_proj": {"path": npz (U_name, U_rel, mu), "mode": "T0" | "N" | "R", "U": "U_name" | "U_rel", "k": 4,
+    # "layers": [16], "region": "text", "zero_u": false} (with keep_only): affine map of the region values the expert
+    # reads on those layers (keys untouched, so the attention weights stay): T0 v' = mu; N v' = v - U U^T (v - mu);
+    # R v' = mu + U U^T (v - mu), U = the first k columns ("zero_u": U = 0, smoke)
+    v_proj = spec.get("v_proj")
+    assert v_proj is None or keep_only is not None, "v_proj needs keep_only"
+    if v_proj is not None:
+        import numpy as _np
+
+        _z = _np.load(v_proj["path"])
+        _mu = torch.from_numpy(_z["mu"]).float()
+        _U = torch.zeros(_mu.shape[0], 0) if v_proj["mode"] == "T0" else \
+            torch.from_numpy(_z[v_proj["U"]][:, : int(v_proj["k"])]).float()
+        if v_proj.get("zero_u"):
+            _U = torch.zeros_like(_U)
+        _P = _U @ _U.T  # (D, D)
     if vguide is not None and vguide.get("ortho"):
         assert not vguide.get("norm", True), "vguide ortho is used without the norm rescale (set norm false)"
     # "front_topk": {"k": 32, "layers": [8..17], "prefix": [...], "region": "cam1"} (with keep_only): per sample, the
@@ -973,6 +989,30 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                                               "layers": text_src.get("layers", list(range(N_LAYERS)))}]}),
                         tuple(text_src.get("attrs", ("keys", "values"))))
                 base_cache = st["alt"][tkey]
+            if v_proj is not None and base_cache is not None:
+                vkey = f"vproj{int(vg_on)}"
+                if vkey not in st["alt"]:
+                    import copy
+
+                    out = copy.deepcopy(base_cache)
+                    col = st["reg"][v_proj.get("region", "text")][:, None, :, None]  # (B, 1, P, 1)
+                    for L in v_proj.get("layers", [16]):
+                        v0 = out.layers[L].values
+                        vf = v0.float()
+                        mu, P_ = _mu.to(vf.device), _P.to(vf.device)
+                        if v_proj["mode"] == "T0":
+                            vn = mu.expand_as(vf)
+                        elif v_proj["mode"] == "N":
+                            vn = vf - (vf - mu) @ P_
+                        else:
+                            vn = mu + (vf - mu) @ P_
+                        out.layers[L].values = torch.where(col, vn.to(v0.dtype), v0)
+                        dv = ((vn - vf).norm(dim=-1) * col[..., 0]).sum() / col.sum().clamp(min=1)
+                        stats[f"vproj_dv_L{L}"] += float(dv)
+                        stats[f"vproj_v_L{L}"] += float((vf.norm(dim=-1) * col[..., 0]).sum() / col.sum().clamp(min=1))
+                    stats["vproj_builds"] += 1
+                    st["alt"][vkey] = out
+                base_cache = st["alt"][vkey]
             if st.get("chunk_neg"):  # chunk_guide's negative sample: region cells read the edited pass
                 if "cgneg" not in st["alt"]:
                     cg = chunk_guide

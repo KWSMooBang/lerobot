@@ -93,6 +93,9 @@ def main() -> None:
     ap.add_argument("--what", default="attr,kv")
     ap.add_argument("--pre", type=int, default=3, help="queries up to and including the first-close query")
     ap.add_argument("--bs", type=int, default=8)
+    ap.add_argument("--screen", default="", help="what=screen: comma list of configs, r against base_cfg")
+    ap.add_argument("--base_cfg", default="kocam1_txtL16")
+    ap.add_argument("--limit", type=int, default=0, help="first n frames only (smoke)")
     ap.add_argument("--shard", default="0/1", help="i/n: attr runs on frames[i::n], writes attr_frames_s<i>.csv")
     a = ap.parse_args()
     out = Path(a.out)
@@ -109,6 +112,8 @@ def main() -> None:
         return
     si, sn = (int(x) for x in a.shard.split("/"))
     fr = frames(Path(a.frames), a.pre)
+    if a.limit:
+        fr = fr[: a.limit]
     print(len(fr), "frames", flush=True)
     L = load_any("openpi:pi05_libero", None, "libero_object", 5, "cuda")
     pol, pre = L.policy, L.pre
@@ -136,6 +141,35 @@ def main() -> None:
         st = dict(h["stats"])
         pol._guide_detach()
         return o, st
+
+    if a.what == "screen":
+        names = a.screen.split(",")
+        rows = []
+        fa = fr[si::sn]
+        for i in range(0, len(fa), a.bs):
+            rs = fa[i:i + a.bs]
+            b, nz = batch(rs), noise_for(rs)
+            aw, _ = run(C["ko_wall"], b, nz)
+            ab, _ = run(C[a.base_cfg], b, nz)
+            df = (ab - aw)[..., :7].flatten(1)
+            den = (df * df).sum(-1)
+            for nm in names:
+                at, st = run(C[nm], b, nz)
+                dot = ((at - aw)[..., :7].flatten(1) * df).sum(-1)
+                mx = float((at - ab).abs().max())
+                for j, r in enumerate(rs):
+                    rows.append({"block": r["block"], "task": r["task"], "init": r["init"], "t": r["t"],
+                                 "fc": int(r["q"] == r["first_close_q"]), "cfg": nm, "dot": float(dot[j]),
+                                 "den": float(den[j]), "r": float(dot[j] / den[j]) if den[j] > 0 else float("nan"),
+                                 "maxdiff_base": mx,
+                                 "dv": st.get("vproj_dv_L16", 0.0) / max(st.get("vproj_builds", 1), 1),
+                                 "vnorm": st.get("vproj_v_L16", 0.0) / max(st.get("vproj_builds", 1), 1)})
+            print(f"screen {i + len(rs)}/{len(fa)}", flush=True)
+        with open(out / f"screen_frames_s{si}.csv", "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+        return
 
     if "attr" in a.what:
         pairs = [(Ly, hh) for Ly in (16, 17) for hh in range(nh)]

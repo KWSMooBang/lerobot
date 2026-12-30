@@ -9533,5 +9533,262 @@
     ]
    }
   ]
+ },
+ "kocam1_txtL16_vp_smoke": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "N",
+   "U": "U_name",
+   "k": 16,
+   "zero_u": true
+  }
+ },
+ "kocam1_txtL16_vp_T0": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "T0"
+  }
+ },
+ "kocam1_txtL16_vp_N4": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "N",
+   "U": "U_name",
+   "k": 4
+  }
+ },
+ "kocam1_txtL16_vp_N16": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "N",
+   "U": "U_name",
+   "k": 16
+  }
+ },
+ "kocam1_txtL16_vp_R4": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "R",
+   "U": "U_rel",
+   "k": 4
+  }
+ },
+ "kocam1_txtL16_vp_R16": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "R",
+   "U": "U_rel",
+   "k": 16
+  }
  }
 }
