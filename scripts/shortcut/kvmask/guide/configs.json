@@ -9020,5 +9020,19 @@
     ]
    }
   ]
+ },
+ "cflow_vlb": {
+  "contrastflow": {
+   "omega": 2.0,
+   "rho": 0.15,
+   "layer": 12,
+   "cameras": [
+    0,
+    1,
+    2
+   ],
+   "zero_init_k": 1,
+   "register": "/data3/woosung/ext/cf_register_vlabench.pt"
+  }
  }
 }
