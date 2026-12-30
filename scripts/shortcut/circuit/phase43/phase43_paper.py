@@ -80,6 +80,15 @@ def _pool(suite: str) -> list[str]:
     return p[(p.set == "self") & (p.suite == suite)].instr_a.tolist()
 
 
+def _pool_long(task_a: int) -> list[str]:
+    """LIBERO-Long resample pool (사람 결정 2026-12-31): the LIBERO-90 instructions of the LIBERO-10 task's scene that
+    long-specs listed as B candidates (pairs_all.csv, before its keep filter); A and B are removed by the caller."""
+    import pandas as pd
+
+    p = pd.read_csv(LONG_ROOT / "pairs_all.csv")
+    return sorted(set(p[(p.a == task_a) & (p.set == "long_90")].instr_b))
+
+
 def t105_spec(cond: str, pair: dict) -> dict | None:
     """The T105 condition names (None = not one of them)."""
     from phase26_patch import layers_of
@@ -89,7 +98,8 @@ def t105_spec(cond: str, pair: dict) -> dict | None:
     if cond.startswith("rs_"):
         r = cond[3:]
         rest = {"img": ["text"], "cam2": ["text", "cam1"], "cam1": ["text", "cam2"], "text": ["img"]}[r]
-        pool = [c for c in (pair.get("pool") or _pool(pair["suite"])) if c not in (a, b)]
+        pool = [c for c in (pair.get("pool") or (_pool_long(int(pair["a"])) if pair["suite"] == "libero_10"
+                                                  else _pool(pair["suite"]))) if c not in (a, b)]
         if not pool:
             raise ValueError("no resample instruction C for this pair")
         return {**base, "alt_map": {a: pool}, "alt_seed": 105,
