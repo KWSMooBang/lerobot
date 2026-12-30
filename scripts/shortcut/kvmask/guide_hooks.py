@@ -264,7 +264,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     assert (vguide2 is None or vguide is not None) and (text_src is None or keep_only is not None), \
         "vguide2 needs vguide, text_src needs keep_only"
     # "v_proj": {"path": npz (U_name, U_rel, mu), "mode": "T0" | "N" | "R", "U": "U_name" | "U_rel", "k": 4,
-    # "layers": [16], "region": "text", "zero_u": false} (with keep_only): affine map of the region values the expert
+    # "layers": [16], "region": "text", "zero_u": false, "norm": false} (with keep_only): affine map of the region values the expert
     # reads on those layers (keys untouched, so the attention weights stay): T0 v' = mu; N v' = v - U U^T (v - mu);
     # R v' = mu + U U^T (v - mu), U = the first k columns ("zero_u": U = 0, smoke)
     v_proj = spec.get("v_proj")
@@ -1006,6 +1006,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                             vn = vf - (vf - mu) @ P_
                         else:
                             vn = mu + (vf - mu) @ P_
+                        if v_proj.get("norm"):  # per token ‖v'‖ = ‖v‖ (magnitude kept, direction mapped)
+                            vn = vn * vf.norm(dim=-1, keepdim=True) / (vn.norm(dim=-1, keepdim=True) + 1e-6)
                         out.layers[L].values = torch.where(col, vn.to(v0.dtype), v0)
                         dv = ((vn - vf).norm(dim=-1) * col[..., 0]).sum() / col.sum().clamp(min=1)
                         stats[f"vproj_dv_L{L}"] += float(dv)
