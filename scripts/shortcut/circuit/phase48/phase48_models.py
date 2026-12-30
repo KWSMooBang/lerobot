@@ -144,8 +144,9 @@ def parse_slots(s: str) -> list[int]:
 
 def run(a: argparse.Namespace) -> None:
     """One pool of GPU slots for every stage. Priority: select (Goal train candidates past their task's first 3
-    follow pairs are deferred to the very end), then paper (PROTOCOL §5 main runs of the pairs selected so far, picked
-    up by a feeder every 10 min), then repro, then the deferred select jobs. Models interleaved within a stage."""
+    follow pairs are deferred to the very end), then paper (PROTOCOL §5 main runs of the pairs selected so far and,
+    once ℓs is fixed, the E3r held-out runs; a feeder looks every 10 min, reloading phase48_paper), then repro, then
+    the deferred select jobs. Models interleaved within a stage."""
     stages = a.stages.split(",")
     models = a.models.split(",")
     rank = {"select": 0, "paper": 1, "repro": 2}
@@ -186,10 +187,13 @@ def run(a: argparse.Namespace) -> None:
     def feed() -> int:
         if "paper" not in stages:
             return 0
+        import importlib
+
         import phase48_paper
 
-        phase48_paper._pair_table.cache_clear()
+        phase48_paper = importlib.reload(phase48_paper)  # code changes (e.g. new conditions) without a restart
         n = add({m: phase48_paper.paper_jobs(m) for m in models}, rank["paper"])
+        n += add({m: phase48_paper.ho_jobs(m) for m in models}, rank["paper"])  # E3r held-out once ℓs is fixed
         feed_state["last"], feed_state["new"] = time.time(), n
         if n:
             print(f"[feed] {n} paper jobs ({time.strftime('%m-%d %H:%M')})", flush=True)

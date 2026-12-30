@@ -266,6 +266,84 @@ def paper_jobs(model: str) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------------------------------------------- residual held-out
+
+E_END = {"molmoact2": 35, "groot": 15}
+HO_E = {"molmoact2": list(range(6, 31, 4)), "groot": list(range(2, 15, 2))}
+
+
+def selection_complete(model: str) -> bool:
+    """Every candidate that can still change the selected set has its selection run complete."""
+    order = train_order()
+    tasks: dict[str, list[str]] = {}
+    for cid in order:
+        tasks.setdefault(cid.split("b")[0], []).append(cid)
+    for cids in tasks.values():
+        follow = 0
+        for cid in cids:
+            n, b = n_b(OUT / model / "select" / cid)
+            if n < 10:
+                return False
+            follow += int(b >= 8)
+            if follow == 3:
+                break
+    return all(n_b(OUT / model / "select" / c["id"])[0] >= 10 for c in candidates() if c["set"] != "train")
+
+
+def _b_rate(model: str, sub: str, pid: str, cond: str) -> float | None:
+    from phase26_pairs import outcome
+
+    ep = OUT / model / sub / pid / cond / "episodes.jsonl"
+    if not ep.exists():
+        return None
+    es = [json.loads(x) for x in ep.read_text().splitlines()]
+    if len(es) < EPISODES:
+        return None
+    r = _pair_table()[pid]
+    return sum(outcome(e, r) == "B" for e in es) / len(es)
+
+
+def scan_name(model: str, s: int, e: int | None = None) -> str:
+    if model == "groot" and s == 16:
+        return "res_instr_s16"
+    return f"res_instr_s{s}_e{E_END[model] if e is None else e}"
+
+
+def res_plan(model: str) -> dict | None:
+    """PROTOCOL §5 E3r: ℓs from the main-run s-scan (pair-mean B ratio to s0 ≥ 0.8, the largest s), once the
+    selection and every s-scan job of the equal-length pairs are complete; None before that."""
+    if not selection_complete(model):
+        return None
+    pairs = [p for p in selected_pairs(model) if p["equal_len"]]
+    s_grid = list(range(0, 31, 3)) if model == "molmoact2" else list(range(0, 17, 2))
+    curve = {}
+    for s in s_grid:
+        rates = [_b_rate(model, "paper", p["id"], scan_name(model, s)) for p in pairs]
+        if not pairs or any(r is None for r in rates):
+            return None
+        curve[s] = sum(rates) / len(rates)
+    b0 = curve[0]
+    ls = max(s for s in s_grid if b0 > 0 and curve[s] >= 0.8 * b0) if b0 > 0 else None
+    return {"pairs": [p["id"] for p in pairs], "curve": curve, "b0": b0, "ls": ls}
+
+
+def ho_jobs(model: str) -> list[dict]:
+    """Held-out (init 20–29) jobs: base_B · s0_end · sℓs_end · sℓs_e{e} (e ≥ ℓs, e in the grid)."""
+    plan = res_plan(model)
+    if plan is None or plan["ls"] is None:
+        return []
+    ls = plan["ls"]
+    conds = ["base_B", scan_name(model, 0), scan_name(model, ls)]
+    if not (model == "groot" and ls == 16):
+        conds += [scan_name(model, ls, e) for e in HO_E[model] if e >= ls]
+    pairs = {p["id"]: p for p in selected_pairs(model)}
+    out = []
+    for c in dict.fromkeys(conds):
+        for pid in plan["pairs"]:
+            out.append(job(model, pairs[pid], c, ho=True))
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------- summary
 
 
@@ -335,6 +413,8 @@ def main() -> None:
     p.add_argument("--model", required=True)
     p = sub.add_parser("summary")
     p.add_argument("--model", default=None)
+    p = sub.add_parser("res-plan")
+    p.add_argument("--model", required=True)
     p = sub.add_parser("stats")
     p.add_argument("--model", required=True)
     p.add_argument("--draws", type=int, default=10000)
@@ -355,6 +435,9 @@ def main() -> None:
         print(Counter(family_of(a.model, j["cond"]) for j in js))
     elif a.cmd == "summary":
         summary(a)
+    elif a.cmd == "res-plan":
+        print(json.dumps(res_plan(a.model), indent=1), selection_complete(a.model))
+        print(len(ho_jobs(a.model)), "held-out jobs")
     else:
         stats(a)
 
