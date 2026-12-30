@@ -183,6 +183,10 @@ CAM1_ROWS: dict[str, Any] = {"mode": None, "path": None, "src": None, "rec": Non
 # offline analysis: set to {"layers": [16, 17], "out": []} to collect, with attn_log on, every call's per-head action-row
 # attention probabilities on each row's text columns: dicts {"L", "k" (denoising step), "probs": [(H, rows, n_text)]}
 ATTN_REC: dict | None = None
+# offline analysis: set to {"prefixes": {name: [edits]}, "layers": [16, 17], "out": {}} to get, after every
+# sample_actions prefix pass, out[name] = (keys, values) of the prefix cache on those layers (B, len(layers), Hkv, P, D)
+# for the unedited pass ("normal") and each edited prefix pass (the expert's read is unchanged)
+PREFIX_PROBE: dict | None = None
 
 
 def _register_zero_reads() -> None:
@@ -352,6 +356,14 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 if GATE_TRACE is not None:
                     GATE_TRACE.extend(s_.tolist())
             cache = res[1]
+            if PREFIX_PROBE is not None:
+                Ls = PREFIX_PROBE.get("layers", [16, 17])
+                def kv_of(c: Any) -> tuple:
+                    return (torch.stack([c.layers[L].keys for L in Ls], 1).float().cpu(),
+                            torch.stack([c.layers[L].values for L in Ls], 1).float().cpu())
+                PREFIX_PROBE["out"] = {"normal": kv_of(cache)}
+                for nm_, pf_ in PREFIX_PROBE["prefixes"].items():
+                    PREFIX_PROBE["out"][nm_] = kv_of(run_prefix(pf_))
             if kv_record:
                 reg = st["reg"][kv_record.get("region", "cam1")]
                 ks = torch.stack([cache.layers[L].keys for L in range(N_LAYERS)], 1)  # (B, L, Hkv, P, D)
