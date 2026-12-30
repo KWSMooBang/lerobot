@@ -65,7 +65,7 @@ import torch
 from ko_hooks import REGIONS, region_masks
 
 N_LAYERS = 18
-EXTRA_REGIONS = ("all", "name", "bos", "content", "target", "textnb", "textnotgt")
+EXTRA_REGIONS = ("all", "name", "bos", "content", "target", "textnb", "textnotgt", "rel")
 # "target": the tokens of the instruction's FIRST noun phrase (the manipulated object: "alphabet soup", "black bowl")
 # "content": the instruction tokens minus pure function words (dual-view spec 2.2; spatial words / verbs stay in)
 FUNCTION_WORDS = {"the", "a", "an", "and", "it", "of", "to"}
@@ -142,6 +142,31 @@ def name_mask(tk: Any, tokens: Any, masks: Any, plen: int, first_only: bool = Fa
     return out
 
 
+def rel_mask(tk: Any, tokens: Any, masks: Any, plen: int) -> Any:
+    """(B, P) bool: the relation phrase = the instruction tokens after the target noun phrase and before " and place"
+    (e.g. "next to the ramekin", "in the top drawer of the wooden cabinet"); empty when there is none."""
+    b, lt = tokens.shape
+    out = torch.zeros((b, plen), dtype=torch.bool)
+    off = plen - lt
+    for i in range(b):
+        ids = tokens[i][masks[i].bool()].tolist()
+        text = tk.decode(ids[1:])
+        low = text.lower()
+        nps = noun_phrases(text)
+        if not nps:
+            continue
+        lo = low.find(nps[0])
+        ap = low.find(" and place", lo + len(nps[0])) if lo >= 0 else -1
+        if ap < 0:
+            continue
+        hi = lo + len(nps[0])
+        offs = tk(text, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
+        for j, (a, e) in enumerate(offs):
+            if a >= hi and e <= ap and text[a:e].strip():
+                out[i, off + 1 + j] = True
+    return out
+
+
 _ZERO_STATE: dict[str, Any] = {"st": None, "ecfg": None}
 # smoke / calibration: set to a list to collect every vguide "cgate" conflict value d (per row and denoising step)
 GATE_TRACE: list | None = None
@@ -155,6 +180,9 @@ PHASE_ROWS: dict[str, Any] = {"grasped": None, "gripopen": None}
 # row's own cam1 keys / values of that call's prefix pass from "rec" (the action expert's read only; the VLM prefix pass
 # itself is unchanged)
 CAM1_ROWS: dict[str, Any] = {"mode": None, "path": None, "src": None, "rec": None}
+# offline analysis: set to {"layers": [16, 17], "out": []} to collect, with attn_log on, every call's per-head action-row
+# attention probabilities on each row's text columns: dicts {"L", "k" (denoising step), "probs": [(H, rows, n_text)]}
+ATTN_REC: dict | None = None
 
 
 def _register_zero_reads() -> None:
@@ -256,6 +284,9 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # renormalising — the softmax runs over every column as usual, then those probabilities are set to 0 (the kept
     # columns keep the mass they had in the full read; each action row's prefix + suffix weights sum to < 1)
     keep_zero = bool(spec.get("keep_zero"))
+    # "head_mask": [{"layers": [16], "region": "text", "heads": [h, ...]}] (with keep_only keeping that region on those
+    # layers): the region's columns are read only by those query heads at those layers, every other head is masked
+    head_mask = spec.get("head_mask")
     assert not (keep_zero and (keep_only is None or mass_swap is not None)), "keep_zero needs keep_only, no mass_swap"
     # "phase": "pre" | "post" (with keep_only): the keep-only mask applies only to batch rows whose episode has not yet /
     # has already issued its first gripper-close command (PHASE_ROWS, set by the policy server); other rows read the
@@ -623,6 +654,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             pad.device) & pad.bool()
         stats["target_found"] += float(st["reg"]["target"].any(-1).sum())
         st["reg"]["textnotgt"] = st["reg"]["text"] & ~st["reg"]["target"]  # every text column but the target name
+        st["reg"]["rel"] = rel_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1]).to(pad.device) & pad.bool()
         st["reg"]["content"] = content_mask(st["reg"]["instr"], tk, tokens.cpu(), masks.cpu(),
                                             pad.shape[1]).to(pad.device) & pad.bool()
         stats["name_found"] += float(st["reg"]["name"].any(-1).sum())
@@ -631,7 +663,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         stats["prefix_calls"] += 1
         return out
 
-    def mass_of(attn: Any, hs: Any, kwargs: dict, L: int) -> Any:
+    def mass_of(attn: Any, hs: Any, kwargs: dict, L: int, full: bool = False) -> Any:
         """(B, P) attention mass of the action rows on each prefix column (mean over heads and rows)."""
         from transformers.models.gemma.modeling_gemma import apply_rotary_pos_emb
 
@@ -647,6 +679,8 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         probs = logits.softmax(-1)[..., -model.config.chunk_size :, : st["P"]]  # (B, H, rows, P)
         if st.get("need_probs"):
             st["probs"][L] = probs
+        if full:
+            return probs
         return probs.mean((1, 2))
 
     def mass_swap_mask(attn: Any, hs: Any, kwargs: dict, L: int, am: Any) -> Any:
@@ -706,7 +740,14 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
 
     def log_attn(m: Any, args: tuple, kwargs: dict, L: int) -> None:
         hs = args[0] if args else kwargs["hidden_states"]
-        mass = mass_of(m, hs, kwargs, L)  # (B, P), after this layer's mask
+        if ATTN_REC is not None and L in ATTN_REC["layers"]:
+            pr = mass_of(m, hs, kwargs, L, full=True)  # (B, H, rows, P)
+            tx = st["reg"]["text"]
+            ATTN_REC["out"].append({"L": L, "k": st["k"] - 1,
+                                    "probs": [pr[i][..., tx[i]].float().cpu() for i in range(pr.shape[0])]})
+            mass = pr.mean((1, 2))
+        else:
+            mass = mass_of(m, hs, kwargs, L)  # (B, P), after this layer's mask
         rg = st["reg"]
         parts = {"cam1": rg["cam1"], "cam2": rg["cam2"], "instr": rg["instr"], "bos": rg["bos"], "state": rg["state"],
                  "othertext": rg["text"] & ~rg["instr"] & ~rg["bos"] & ~rg["state"]}  # disjoint prefix regions
@@ -754,6 +795,17 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 am = am.to(kwargs["attention_mask"].dtype)
             if mass_swap is not None:
                 am = mass_swap_mask(m, args[0] if args else kwargs["hidden_states"], kwargs, L, am)
+            for hm in head_mask or []:  # per-head reads: the region's columns stay open only on hm["heads"]
+                if L in hm["layers"]:
+                    H = m.config.num_attention_heads
+                    if am.shape[1] != H:
+                        am = am.expand(am.shape[0], H, *am.shape[2:]).clone()
+                    off = torch.ones(H, dtype=torch.bool, device=am.device)
+                    off[list(hm["heads"])] = False
+                    blk = off[None, :, None, None] & st["reg"][hm.get("region", "text")][:, None, None, :]
+                    neg = torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE, dtype=am.dtype, device=am.device)
+                    am[..., :P] = torch.where(blk, neg, am[..., :P])
+                    stats["head_mask_layers"] += 1
             kwargs["attention_mask"] = am
             if attn_log:
                 log_attn(m, args, kwargs, L)
@@ -901,14 +953,14 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             if vg_on and vguide2 is not None and base_cache is not None:
                 base_cache = vguide_cache(base_cache, g=vguide2, key="vg2")
             if text_src is not None and base_cache is not None:
-                tk = f"tsrc{int(vg_on)}"
-                if tk not in st["alt"]:
-                    st["alt"][tk] = swap_cache(
+                tkey = f"tsrc{int(vg_on)}"
+                if tkey not in st["alt"]:
+                    st["alt"][tkey] = swap_cache(
                         base_cache, alt_cache(-4, {"prefix": text_src["prefix"]}),
                         fixed_cols({"mask": [{"region": text_src.get("region", "text"),
                                               "layers": text_src.get("layers", list(range(N_LAYERS)))}]}),
                         tuple(text_src.get("attrs", ("keys", "values"))))
-                base_cache = st["alt"][tk]
+                base_cache = st["alt"][tkey]
             if st.get("chunk_neg"):  # chunk_guide's negative sample: region cells read the edited pass
                 if "cgneg" not in st["alt"]:
                     cg = chunk_guide

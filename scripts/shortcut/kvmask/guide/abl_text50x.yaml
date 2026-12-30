@@ -1,0 +1,7 @@
+description: L16-17 text-read split, extra tasks where reading text helps (VLA-paper request) - PSG blocks PT-S (task 8) and LIBERO-CF CF-S (tasks 9, 12), seed 7, start states 0-49 (5-49 analysed, paired with runs/psg-* / psgcf-*; 0-4 run first so every analysed start has the same in-env history); tasks chosen per run with --tasks
+defaults:
+  seed: 7
+  video: first:1
+jobs:
+  - {benchmark: psg_block, suite: PT-S, perturbation: psg, start_states: 0-49}
+  - {benchmark: psg_block_cf, suite: CF-S, perturbation: psg, start_states: 0-49}

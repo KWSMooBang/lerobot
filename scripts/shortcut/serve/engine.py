@@ -55,6 +55,8 @@ class Episode:
     grasped: bool = False  # an earlier served chunk held a gripper-close command (action[6] > 0)
     last_grip: float = -1.0  # gripper command of the last executed action (+1 close, -1 open; start open)
     cam1_kv: Any = None  # guide spec "cam1_src": this episode's stored cam1 keys / values (per layer)
+    dump: list = field(default_factory=list)  # SC_OBS_DUMP: (query index, wire obs) up to the first-close query
+    first_close_q: int = -1  # SC_OBS_DUMP: index of the query whose chunk held the first gripper close
 
 
 @dataclass
@@ -231,6 +233,10 @@ class Engine:
         self.batch = max(1, batch)
         self.image_map = image_map or dict(LIBERO_IMAGE_MAP)
         self.episodes: dict[str, Episode] = {}
+        # SC_OBS_DUMP=<dir>: batched mode saves each episode's wire observations (t = 0 ... the query whose chunk issued
+        # the first gripper close; cap 12: t = 0, the first-close query, the one before it, the rest evenly spaced) to
+        # <dir>/<seed>.npz when the episode ends (offline analysis frames = exactly what the policy was queried with)
+        self.obs_dump = os.environ.get("SC_OBS_DUMP")
         policy, pre = loaded.policy, loaded.pre
         cfg = policy.config
         self.stateful = stateful_reason(policy, pre)
@@ -297,7 +303,24 @@ class Engine:
         self.episodes[eid] = ep
 
     def end(self, eid: str) -> None:
-        self.episodes.pop(eid, None)
+        ep = self.episodes.pop(eid, None)
+        if ep is not None and self.obs_dump and ep.dump:
+            self._write_dump(ep)
+
+    def _write_dump(self, ep: Episode) -> None:
+        q = [d[0] for d in ep.dump]
+        if len(q) <= 12:
+            keep = set(q)
+        else:
+            mid = q[1:-2]
+            keep = {q[0], q[-2], q[-1]} | {mid[int(round(x))] for x in np.linspace(0, len(mid) - 1, 9)}
+        sel = [d for d in ep.dump if d[0] in keep]
+        Path(self.obs_dump).mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            Path(self.obs_dump) / f"{ep.seed}.npz", query=np.array([d[0] for d in sel]),
+            t=np.array([d[0] * self.n for d in sel]), image=np.stack([d[1]["image"] for d in sel]),
+            image2=np.stack([d[1]["image2"] for d in sel]), state=np.stack([d[1]["state"] for d in sel]),
+            instruction=ep.instruction, seed=ep.seed, first_close_q=ep.first_close_q, n_queries=ep.calls)
 
     def episode(self, eid: str) -> Episode:
         ep = self.episodes.get(eid)
@@ -386,6 +409,10 @@ class Engine:
         acts = self._post(chunk)
         out = []
         for i, (ep, (_, _, _, step)) in enumerate(zip(eps, rows, strict=True)):
+            if self.obs_dump and ep.first_close_q < 0:
+                ep.dump.append((ep.calls, {k: np.array(obs[i][k]) for k in ("image", "image2", "state")}))
+                if bool((acts[i][..., 6] > 0).any()):
+                    ep.first_close_q = ep.calls
             ep.grasped = ep.grasped or bool((acts[i][..., 6] > 0).any())
             ep.last_grip = float(acts[i][-1, 6])  # the whole chunk is executed before this episode queries again
             ep.calls += 1
