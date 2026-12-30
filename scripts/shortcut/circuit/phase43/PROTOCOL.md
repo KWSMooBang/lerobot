@@ -231,3 +231,9 @@
     (d) VLB_EXTRA (kv_front · kv_side) 를 E1 비교 family 에 포함.
     (e) 쌍 안 episode 재표집을 Binomial(n, k/n)/n 으로 벡터화 (0/1 결과 n개 복원 추출과 같은 분포). 검사: 쌍 단위에서 원래 loop 와 CI 차이 ≤ 0.008 (4000 draw, MC 오차 수준), 장면당 1쌍이면 장면 단위 = 쌍 단위, 두 방향이 같은 장면이면 CI 폭 ×1.37, 오류 제외 · 재실행 동일.
   - 통계 실행: stats/libero (unit pair), stats/vlabench (unit scene), families E0,E1,E1b,E2,E3,E3r,E4, 10,000 draw, seed 105.
+- 12-30 13:40 본 실험 · held-out 모두 끝, 보고:
+  - CALVIN res-ho 끝 (384/384, exit 0, 13:37) → res-ho-summary: ℓs 4, ℓe 9 (held-out B: base_B 0.987, s0_e17 0.988, s4_e17 0.983, s4_e5 0.260, s4_e7 0.604, s4_e9 0.981, s4_e11 0.983, s4_e13 0.983). 세 benchmark 모두 ℓs 4; ℓe LIBERO 9 · CALVIN 9 · VLABench 5.
+  - stats/calvin (unit pair), stats/vis_libero (vis_episodes.csv, B = 맞바꾼 물체를 처음 잡음) 실행. phase43_tables.py → tables.md · stats/res_curves.csv (E3r 곡선 본 실험 · held-out, s0_e17 대비 비율 CI는 같은 draw에서 단위를 함께 재표집) · stats/vlb_balanced.csv (과제 균형 평균, 과제 안 장면 층화 bootstrap) · stats/secondary.csv.
+  - 보조 비교 (결과를 본 뒤 정함, README에 "보조" · "탐색"으로 표시): E3 조건을 같은 expert 읽기 집합의 조건과 비교 (frz_* − kv_cam2, frzT_* / openT_* − kv_img; §4의 읽기 집합대로이지만 §3은 기준을 base_B로만 적었음), 탐색 nec_cam1 − kv_cam2 (text K/V만 다름) · rs_cam2 − nec_cam2 (손목 C vs A). 짝지은 계층 bootstrap · Wilcoxon, (benchmark, 집합) 안 Holm; VLABench는 과제를 합친 장면 단위 비교도 (과제별은 3–5장면).
+  - 보고하면서 발견: LIBERO Long 5쌍의 rs_* (20 job)는 C 후보 (_pool = phase30 self 쌍의 같은 suite 지시문) 에 LIBERO-10이 없어 "no resample instruction C"로 건너뛰어졌음 (long_run.log). §4는 "같은 suite의 학습 지시문"이라 Long의 C가 정의되지 않은 상태 → 결과표에 빠진 칸으로 적고 사람에게 물음. VLABench chemistry n090 장면 (2쌍) 도 후보가 둘뿐이라 rs 없음 (rs 46쌍).
+  - 결과: /outputs/VLA-MI/circuit_tracing/phase43_paper/README.md.
