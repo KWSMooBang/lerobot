@@ -32,8 +32,10 @@ Spec (JSON):
          self-attention runs on it, and its output is the context
   steps: denoising steps that read the patched context (others read A's own); when: all | pre | post (CALL_STATE
          "grasped", as T105's E4)
-  edges: {"layers": [...]} (the E run) — GR00T: vl self-attention layers where image queries read A's non-image keys /
-         values; MolmoAct2: LLM layers where post queries read A's keys / values of the instruction side (the user-turn
+  edges: {"layers": [...]} (the E run) — GR00T: vl self-attention layers where the query group q (default "img")
+         reads A's keys / values of the key group k (a region or a list of regions, default "text" = every non-image
+         token) and its own run's keys elsewhere (frz_WA: q img_wrist, k img_front; frz_WT: img_wrist ← text; frz_AT:
+         img_front ← text); MolmoAct2: LLM layers where post queries read A's keys / values of the instruction side (the user-turn
          tokens before the post region; everything earlier is the same in A and B)
   resid: {"s": s, "e": e} (the E run) — A's prompt; B's residual at the instruction words entering layer s, A's again
          entering layer e + 1 (GR00T: backbone layers 0–15, s = 16 means the layer-16 features; MolmoAct2: LLM 0–35)
@@ -286,8 +288,8 @@ def _attach_groot(pol: Any, spec: dict, log: Log) -> None:
 
     def vl_forward(f: Any, record: list | None = None, frozen: dict | None = None) -> Any:
         """= ah.vl_self_attention(ah.vlln(f)). record: append each block's attention input (normed); frozen:
-        {"layers", "xa": A's records, "im": this run's image mask, "txt_a": A's non-image mask} — at those layers the
-        image queries read [own image keys; A's non-image keys]."""
+        {"layers", "xa": A's records, "q": query rows, "own": this run's key rows outside the key group, "fa": A's
+        key-group rows} (ascending positions) — at those layers the query rows read [own keys; A's key-group keys]."""
         x = ah.vlln(f).contiguous()
         for li, blk in enumerate(vsa.transformer_blocks):
             hs = []
@@ -296,11 +298,11 @@ def _attach_groot(pol: Any, spec: dict, log: Log) -> None:
             if frozen is not None and li in frozen["layers"]:
                 def post(mod: Any, args: Any, out: Any, li: int = li) -> Any:
                     xb, xa = args[0], frozen["xa"][li]
-                    imq, ta = frozen["im"], frozen["txt_a"]
+                    qr, own, fa = frozen["q"], frozen["own"], frozen["fa"]
                     H = mod.heads
-                    q = mod.to_q(xb[:, imq])
-                    kk = torch.cat([mod.to_k(xb[:, imq]), mod.to_k(xa[:, ta])], 1)
-                    vv = torch.cat([mod.to_v(xb[:, imq]), mod.to_v(xa[:, ta])], 1)
+                    q = mod.to_q(xb[:, qr])
+                    kk = torch.cat([mod.to_k(xb[:, own]), mod.to_k(xa[:, fa])], 1)
+                    vv = torch.cat([mod.to_v(xb[:, own]), mod.to_v(xa[:, fa])], 1)
                     d = q.shape[-1] // H
 
                     def sp(t: Any) -> Any:
@@ -309,7 +311,7 @@ def _attach_groot(pol: Any, spec: dict, log: Log) -> None:
                     o = F.scaled_dot_product_attention(sp(q), sp(kk), sp(vv), dropout_p=0.0, is_causal=False)
                     o = mod.to_out[1](mod.to_out[0](o.transpose(1, 2).reshape(1, -1, H * d).to(q.dtype)))
                     out = out.clone()
-                    out[:, imq] = o.to(out.dtype)
+                    out[:, qr] = o.to(out.dtype)
                     return out
                 hs.append(blk.attn1.register_forward_hook(post))
             try:
@@ -382,8 +384,18 @@ def _attach_groot(pol: Any, spec: dict, log: Log) -> None:
             runs[X]["v"] = vl_forward(runs[X]["f"], record=recA if X == "A" else None)
         if "E" in need:
             if sp.get("edges") is not None:
-                vE = vl_forward(runs["B"]["f"], frozen={"layers": set(sp["edges"]["layers"]), "xa": recA,
-                                                         "im": runs["B"]["im"], "txt_a": ~runs["A"]["im"]})
+                ed = sp["edges"]
+                kg = ed.get("k", "text")
+                kg = [kg] if isinstance(kg, str) else list(kg)
+                RA_, RB_ = runs["A"]["R"], runs["B"]["R"]
+
+                def grp(R: dict) -> Any:
+                    return torch.unique(torch.cat([R[k] for k in kg]))  # sorted
+
+                kb = grp(RB_)
+                own = RB_["all"][~torch.isin(RB_["all"], kb)]
+                vE = vl_forward(runs["B"]["f"], frozen={"layers": set(ed["layers"]), "xa": recA,
+                                                         "q": RB_[ed.get("q", "img")], "own": own, "fa": grp(RA_)})
                 runs["E"] = {**runs["B"], "v": vE}
             else:
                 fE, imE, vaE, _ = backbone(binA, inject={"idx": idx_ab["A"], "s": int(resid["s"]),
@@ -454,6 +466,31 @@ def _attach_groot(pol: Any, spec: dict, log: Log) -> None:
         rE = runs_for(binA, {"edges": {"layers": list(range(len(vsa.transformer_blocks)))},
                              "patch": [{"region": "img", "src": "E"}]})
         res["edges_all_img_vs_A_rel"] = _rel(rE["E"]["v"][:, rE["E"]["R"]["img"]], rE["A"]["v"][:, rE["A"]["R"]["img"]])
+        # explicit q / k = the default edges (frzT_img), and the wrist-route edges (frz_WA / frz_WT / frz_AT)
+        res["edges_explicit_q_img_k_text_vs_default"] = _maxabs(
+            act({"edges": {"layers": [1], "q": "img", "k": "text"}, "patch": [{"region": "img", "src": "E"}]}),
+            act({"edges": {"layers": [1]}, "patch": [{"region": "img", "src": "E"}]}))
+        res["edges_none_wrist_vs_vl_wrist"] = _maxabs(
+            act({"edges": {"layers": [], "q": "img_wrist", "k": "img_front"},
+                 "patch": [{"region": "img_wrist", "src": "E"}]}),
+            act({"patch": [{"region": "img_wrist", "src": "B"}]}))
+        allv = list(range(len(vsa.transformer_blocks)))
+        rW = runs_for(binA, {"edges": {"layers": allv, "q": "img_wrist", "k": ["text", "img_front"]},
+                             "patch": [{"region": "img_wrist", "src": "E"}]})
+        res["edges_all_wrist_from_text_front_vs_A_rel"] = _rel(rW["E"]["v"][:, rW["E"]["R"]["img_wrist"]],
+                                                               rW["A"]["v"][:, rW["A"]["R"]["img_wrist"]])
+        res["edges_all_wrist_from_text_vs_B_rel"] = _rel(  # wrist still sees B's front: differs from A and B
+            runs_for(binA, {"edges": {"layers": allv, "q": "img_wrist", "k": "text"},
+                            "patch": [{"region": "img_wrist", "src": "E"}]})["E"]["v"][:, RB["img_wrist"]],
+            runs["B"]["v"][:, RB["img_wrist"]])
+        rF = runs_for(binA, {"edges": {"layers": allv, "q": "img_front", "k": "text"},
+                             "patch": [{"region": "img_wrist", "src": "E"}]})
+        rF2 = runs_for(binA, {"edges": {"layers": allv, "q": "img_front", "k": ["text", "img_wrist"]},
+                              "patch": [{"region": "img_front", "src": "E"}]})
+        res["edges_all_front_from_text_wrist_vs_A_rel"] = _rel(rF2["E"]["v"][:, rF2["E"]["R"]["img_front"]],
+                                                               rF2["A"]["v"][:, rF2["A"]["R"]["img_front"]])
+        res["edges_frzAT_front_vs_A_rel"] = _rel(rF["E"]["v"][:, rF["E"]["R"]["img_front"]],
+                                                 rF["A"]["v"][:, rF["A"]["R"]["img_front"]])
         # structural: image features (layer 16) of A and B are equal (causal backbone, images first)
         res["img_feat_A_vs_B"] = _maxabs(runs["A"]["f"][:, RA["img"]], runs["B"]["f"][:, RB["img"]])
         res["wrap_feat_A_vs_B"] = _maxabs(runs["A"]["f"][:, RA["wrap"]], runs["B"]["f"][:, RB["wrap"]])

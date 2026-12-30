@@ -66,7 +66,10 @@ FAMILIES = {
                "feat_instr", "feat_text"],
         "E4": ["pre:vl_all", "post:vl_all"] + [f"vl_all@s{k}-{k}" for k in range(GROOT_STEPS)]
               + ["vl_all@s1-3", "vl_all@s2-3"],
-        "E3": [f"frzT_img_V{v}" for v in range(GROOT_VL)] + [f"openT_img_V{v}" for v in range(GROOT_VL)],
+        # frz_WA / frz_WT / frz_AT: the wrist route (PROTOCOL §5), added 12-31 07:38 because E1's vl_img and vl_wrist
+        # were not "no effect" (B CI upper ≥ .05 at 25 train pairs)
+        "E3": [f"frzT_img_V{v}" for v in range(GROOT_VL)] + [f"openT_img_V{v}" for v in range(GROOT_VL)]
+              + ["frz_WA", "frz_WT", "frz_AT"],
         "E3r": [f"res_instr_s{s}_e15" for s in range(0, 15, 2)] + ["res_instr_s16"],
     },
 }
@@ -217,6 +220,10 @@ def spec_for(model: str, cond: str, pair: dict) -> dict | None:
         sp |= {"stage": "feat", "patch": [{"region": cond[5:], "src": "B"}]}
     elif cond in ("k_post", "v_post"):
         sp |= {"part": cond[0], "patch": [{"region": "post", "src": "B"}]}
+    elif g and cond in ("frz_WA", "frz_WT", "frz_AT"):  # T105's: edges at every vl layer, the DiT reads the wrist
+        q, k = {"frz_WA": ("img_wrist", "img_front"), "frz_WT": ("img_wrist", "text"),
+                "frz_AT": ("img_front", "text")}[cond]
+        sp |= {"edges": {"layers": list(range(GROOT_VL)), "q": q, "k": k}, "patch": [{"region": "img_wrist", "src": "E"}]}
     elif cond.startswith(("frzT_", "openT_")):
         if g:
             v = int(cond.split("_V")[1])
