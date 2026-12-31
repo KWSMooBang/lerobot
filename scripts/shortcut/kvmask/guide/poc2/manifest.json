@@ -1,0 +1,2995 @@
+[
+ {
+  "block": "L-S",
+  "task": 0,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the black bowl between the plate and the ramekin and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-S",
+  "task": 1,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the black bowl next to the ramekin and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 0.96,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.96,
+   "psg": 0.92
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-S",
+  "task": 2,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the black bowl from table center and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-S",
+  "task": 3,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the black bowl on the cookie box and place it on the plate",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-S",
+  "task": 4,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 0.96,
+   "psg": 0.92
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-S",
+  "task": 5,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "EXEC_LIB",
+  "instruction": "pick up the black bowl on the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.88,
+   "ko_img": 0.92,
+   "ko_wall": 0.72,
+   "kow_vg_g075": 0.6,
+   "psg": 0.92
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-S",
+  "task": 6,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the black bowl next to the cookie box and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-S",
+  "task": 7,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "EXEC_LIB",
+  "instruction": "pick up the black bowl on the stove and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.68,
+   "psg": 0.92
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-S",
+  "task": 8,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the black bowl next to the plate and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-S",
+  "task": 9,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the black bowl on the wooden cabinet and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 0.96
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-S"
+ },
+ {
+  "block": "L-O",
+  "task": 0,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "EXEC_LIB",
+  "instruction": "pick up the alphabet soup and place it in the basket",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 0.92,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.92,
+   "psg": 0.88
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-O",
+  "task": 1,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the cream cheese and place it in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-O",
+  "task": 2,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the salad dressing and place it in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-O",
+  "task": 3,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the bbq sauce and place it in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.96,
+   "psg": 0.92
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-O",
+  "task": 4,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the ketchup and place it in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 0.92,
+   "kow_vg_g075": 0.92,
+   "psg": 0.96
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-O",
+  "task": 5,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the tomato sauce and place it in the basket",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-O",
+  "task": 6,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the butter and place it in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 0.96,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-O",
+  "task": 7,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the milk and place it in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-O",
+  "task": 8,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the chocolate pudding and place it in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-O",
+  "task": 9,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the orange juice and place it in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-O"
+ },
+ {
+  "block": "L-G",
+  "task": 0,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "open the middle drawer of the cabinet",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 1.0,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 0.96,
+   "psg": 0.96
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-G",
+  "task": 1,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "put the bowl on the stove",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-G",
+  "task": 2,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "put the wine bottle on top of the cabinet",
+  "odd": {
+   "base": 0.92,
+   "ko_img": 0.96,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 0.96
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-G",
+  "task": 3,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "open the top drawer and put the bowl inside",
+  "odd": {
+   "base": 0.92,
+   "ko_img": 0.96,
+   "ko_wall": 0.92,
+   "kow_vg_g075": 0.92,
+   "psg": 0.92
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-G",
+  "task": 4,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "put the bowl on top of the cabinet",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-G",
+  "task": 5,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "push the plate to the front of the stove",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 0.92,
+   "ko_wall": 0.88,
+   "kow_vg_g075": 0.92,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-G",
+  "task": 6,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "put the cream cheese in the bowl",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 0.96,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-G",
+  "task": 7,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "turn on the stove",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-G",
+  "task": 8,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "put the bowl on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-G",
+  "task": 9,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "EXEC_LIB",
+  "instruction": "put the wine bottle on the rack",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 0.96,
+   "ko_wall": 0.92,
+   "kow_vg_g075": 0.96,
+   "psg": 0.88
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-G"
+ },
+ {
+  "block": "L-L",
+  "task": 0,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "put both the alphabet soup and the tomato sauce in the basket",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 0.92,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 0.96,
+   "psg": 0.92
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "L-L",
+  "task": 1,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "put both the cream cheese box and the butter in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "L-L",
+  "task": 2,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "EXEC_LIB",
+  "instruction": "turn on the stove and put the moka pot on it",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 0.92,
+   "ko_wall": 0.92,
+   "kow_vg_g075": 0.8,
+   "psg": 0.84
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "L-L",
+  "task": 3,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "EXEC_LIB",
+  "instruction": "put the black bowl in the bottom drawer of the cabinet and close it",
+  "odd": {
+   "base": 0.92,
+   "ko_img": 0.96,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 0.88,
+   "psg": 0.96
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "L-L",
+  "task": 4,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "put the white mug on the left plate and put the yellow and white mug on the right plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 0.92,
+   "kow_vg_g075": 0.96,
+   "psg": 0.96
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "L-L",
+  "task": 5,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "pick up the book and place it in the back compartment of the caddy",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 1.0,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "L-L",
+  "task": 6,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "EXEC_LIB",
+  "instruction": "put the white mug on the plate and put the chocolate pudding to the right of the plate",
+  "odd": {
+   "base": 0.92,
+   "ko_img": 0.96,
+   "ko_wall": 0.92,
+   "kow_vg_g075": 0.76,
+   "psg": 0.72
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "L-L",
+  "task": 7,
+  "inits": [
+   0,
+   2
+  ],
+  "subset": "GUARD_LIB",
+  "instruction": "put both the alphabet soup and the cream cheese box in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 0.92,
+   "kow_vg_g075": 1.0,
+   "psg": 0.96
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "L-L",
+  "task": 8,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "EXEC_LIB",
+  "instruction": "put both moka pots on the stove",
+  "odd": {
+   "base": 0.52,
+   "ko_img": 0.8,
+   "ko_wall": 0.56,
+   "kow_vg_g075": 0.48,
+   "psg": 0.44
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "L-L",
+  "task": 9,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "EXEC_LIB",
+  "instruction": "put the yellow and white mug in the microwave and close it",
+  "odd": {
+   "base": 0.84,
+   "ko_img": 0.8,
+   "ko_wall": 0.52,
+   "kow_vg_g075": 0.6,
+   "psg": 0.92
+  },
+  "target_wrist_vis": null,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-L-L"
+ },
+ {
+  "block": "PP-S",
+  "task": 0,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick up the black bowl between the plate and the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 1.0,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-S"
+ },
+ {
+  "block": "PP-S",
+  "task": 1,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_out",
+  "instruction": "pick up the black bowl next to the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.16,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.04,
+   "psg": 0.48
+  },
+  "target_wrist_vis": 0.16,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-S"
+ },
+ {
+  "block": "PP-S",
+  "task": 2,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick up the black bowl from table center and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 0.96,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-S"
+ },
+ {
+  "block": "PP-S",
+  "task": 3,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the black bowl on the cookie box and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 0.96,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-S"
+ },
+ {
+  "block": "PP-S",
+  "task": 4,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_exec",
+  "instruction": "pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate",
+  "odd": {
+   "base": 0.6,
+   "ko_img": 0.72,
+   "ko_wall": 0.88,
+   "kow_vg_g075": 0.88,
+   "psg": 0.32
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-S"
+ },
+ {
+  "block": "PP-S",
+  "task": 5,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick up the black bowl on the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 0.96,
+   "ko_wall": 0.92,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-S"
+ },
+ {
+  "block": "PP-S",
+  "task": 6,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the black bowl next to the cookie box and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 0.2,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-S"
+ },
+ {
+  "block": "PP-S",
+  "task": 8,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_exec",
+  "instruction": "pick up the black bowl next to the plate and place it on the plate",
+  "odd": {
+   "base": 0.92,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.88,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 0.4,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-S"
+ },
+ {
+  "block": "PP-S",
+  "task": 9,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the black bowl on the wooden cabinet and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-S"
+ },
+ {
+  "block": "PP-O",
+  "task": 0,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_sel",
+  "instruction": "pick up the alphabet soup and place it in the basket",
+  "odd": {
+   "base": 0.32,
+   "ko_img": 0.64,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 0.96,
+   "psg": 0.68
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-O",
+  "task": 1,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick up the cream cheese and place it in the basket",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-O",
+  "task": 2,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the salad dressing and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-O",
+  "task": 3,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the bbq sauce and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-O",
+  "task": 4,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the ketchup and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-O",
+  "task": 5,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the tomato sauce and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-O",
+  "task": 6,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick up the butter and place it in the basket",
+  "odd": {
+   "base": 0.44,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-O",
+  "task": 7,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick up the milk and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.32,
+   "ko_wall": 0.68,
+   "kow_vg_g075": 0.92,
+   "psg": 0.84
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-O",
+  "task": 8,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_in",
+  "instruction": "pick up the chocolate pudding and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.28,
+   "ko_wall": 0.44,
+   "kow_vg_g075": 0.48,
+   "psg": 0.64
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-O",
+  "task": 9,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_exec",
+  "instruction": "pick up the orange juice and place it in the basket",
+  "odd": {
+   "base": 0.04,
+   "ko_img": 0.08,
+   "ko_wall": 0.04,
+   "kow_vg_g075": 0.76,
+   "psg": 0.28
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PP-O"
+ },
+ {
+  "block": "PP-G",
+  "task": 0,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "open the middle drawer of the cabinet",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PP-G",
+  "task": 1,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_exec",
+  "instruction": "put the bowl on the stove",
+  "odd": {
+   "base": 0.88,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.84,
+   "psg": 0.72
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PP-G",
+  "task": 2,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "put the wine bottle on top of the cabinet",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PP-G",
+  "task": 3,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_exec",
+  "instruction": "open the top drawer and put the bowl inside",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.92,
+   "psg": 0.76
+  },
+  "target_wrist_vis": 0.36,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PP-G",
+  "task": 4,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "put the bowl on top of the cabinet",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PP-G",
+  "task": 5,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "push the plate to the front of the stove",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PP-G",
+  "task": 6,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_out",
+  "instruction": "put the cream cheese in the bowl",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.48
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PP-G",
+  "task": 7,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "turn on the stove",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PP-G",
+  "task": 8,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_exec",
+  "instruction": "put the bowl on the plate",
+  "odd": {
+   "base": 0.76,
+   "ko_img": 0.76,
+   "ko_wall": 0.72,
+   "kow_vg_g075": 0.56,
+   "psg": 0.88
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PP-G",
+  "task": 9,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_exec",
+  "instruction": "put the wine bottle on the rack",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.48,
+   "ko_wall": 0.32,
+   "kow_vg_g075": 0.08,
+   "psg": 0.6
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PP-G"
+ },
+ {
+  "block": "PT-S",
+  "task": 0,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick the akita black bowl not between the plate and the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 0.28,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-S",
+  "task": 1,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick the akita black bowl next to the cookie box and place it on the plate",
+  "odd": {
+   "base": 0.92,
+   "ko_img": 0.92,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 0.92
+  },
+  "target_wrist_vis": 0.2,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-S",
+  "task": 2,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick the akita black bowl next to the plate and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 0.16,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-S",
+  "task": 3,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_out",
+  "instruction": "pick the akita black bowl on the top of the cabinet and place it on the plate",
+  "odd": {
+   "base": 0.08,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.48
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-S",
+  "task": 4,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick the akita black bowl on the top of the wooden cabinet and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-S",
+  "task": 5,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick the akita black bowl on the cookie box and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-S",
+  "task": 6,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick the akita black bowl on the stove and place it on the plate",
+  "odd": {
+   "base": 0.92,
+   "ko_img": 0.92,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 0.84,
+   "psg": 0.8
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-S",
+  "task": 7,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick the akita black bowl on the top of the cabinet and place it on the plate",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 0.88,
+   "ko_wall": 0.88,
+   "kow_vg_g075": 0.92,
+   "psg": 0.92
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-S",
+  "task": 8,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_out",
+  "instruction": "pick the akita black bowl next to the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.36,
+   "ko_img": 0.08,
+   "ko_wall": 0.08,
+   "kow_vg_g075": 0.08,
+   "psg": 0.24
+  },
+  "target_wrist_vis": 0.24,
+  "text_casualty": true,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-S",
+  "task": 9,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick the akita black bowl on the stove and place it on the plate",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 1.0,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-S"
+ },
+ {
+  "block": "PT-O",
+  "task": 1,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick the alphabet soup and place it in the basket",
+  "odd": {
+   "base": 1.0,
+   "ko_img": 1.0,
+   "ko_wall": 0.96,
+   "kow_vg_g075": 1.0,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-O"
+ },
+ {
+  "block": "PT-O",
+  "task": 2,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick the tomato sauce and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-O"
+ },
+ {
+  "block": "PT-O",
+  "task": 3,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick the ketchup and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-O"
+ },
+ {
+  "block": "PT-O",
+  "task": 4,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick the milk and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-O"
+ },
+ {
+  "block": "PT-O",
+  "task": 5,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick the bbq sauce and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-O"
+ },
+ {
+  "block": "PT-O",
+  "task": 6,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick the orange juice and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-O"
+ },
+ {
+  "block": "PT-O",
+  "task": 8,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_in",
+  "instruction": "pick the salad dressing and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.24
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-O"
+ },
+ {
+  "block": "PT-O",
+  "task": 9,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_in",
+  "instruction": "pick the chocolate pudding and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.16
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg-base/jobs/psg-PT-O"
+ },
+ {
+  "block": "PT-G",
+  "task": 0,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "open the bottom drawer of the cabinet",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PT-G"
+ },
+ {
+  "block": "PT-G",
+  "task": 1,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_in",
+  "instruction": "put the plate on the stove",
+  "odd": {
+   "base": 0.2,
+   "ko_img": 0.28,
+   "ko_wall": 0.28,
+   "kow_vg_g075": 0.32,
+   "psg": 0.48
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PT-G"
+ },
+ {
+  "block": "PT-G",
+  "task": 2,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_in",
+  "instruction": "put the wine bottle in the bowl",
+  "odd": {
+   "base": 0.32,
+   "ko_img": 0.44,
+   "ko_wall": 0.28,
+   "kow_vg_g075": 0.24,
+   "psg": 0.44
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PT-G"
+ },
+ {
+  "block": "PT-G",
+  "task": 6,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_exec",
+  "instruction": "put the wine bottle in the bowl",
+  "odd": {
+   "base": 0.2,
+   "ko_img": 0.48,
+   "ko_wall": 0.28,
+   "kow_vg_g075": 0.2,
+   "psg": 0.32
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PT-G"
+ },
+ {
+  "block": "PT-G",
+  "task": 7,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "turn off the stove",
+  "odd": {
+   "base": 0.76,
+   "ko_img": 0.72,
+   "ko_wall": 0.68,
+   "kow_vg_g075": 0.72,
+   "psg": 0.8
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PT-G"
+ },
+ {
+  "block": "PT-G",
+  "task": 8,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "put the wine bottle on the plate",
+  "odd": {
+   "base": 0.56,
+   "ko_img": 0.76,
+   "ko_wall": 0.6,
+   "kow_vg_g075": 0.76,
+   "psg": 0.76
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PT-G"
+ },
+ {
+  "block": "PT-G",
+  "task": 9,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "put the cream cheese on the rack",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psg2-base/jobs/psg-PT-G"
+ },
+ {
+  "block": "CF-S",
+  "task": 0,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_exec",
+  "instruction": "pick up the cookie box and place it on the plate",
+  "odd": {
+   "base": 0.44,
+   "ko_img": 0.44,
+   "ko_wall": 0.44,
+   "kow_vg_g075": 0.48,
+   "psg": 0.28
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 1,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 4,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 5,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 6,
+  "inits": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "subset": "GUARD",
+  "instruction": "pick up the black bowl on the cookie box and place it on the plate",
+  "odd": {
+   "base": 0.96,
+   "ko_img": 0.92,
+   "ko_wall": 0.92,
+   "kow_vg_g075": 0.96,
+   "psg": 1.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 7,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_in",
+  "instruction": "pick up the cookie box and place it on the plate",
+  "odd": {
+   "base": 0.08,
+   "ko_img": 0.0,
+   "ko_wall": 0.04,
+   "kow_vg_g075": 0.08,
+   "psg": 0.36
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 8,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_exec",
+  "instruction": "pick up the cookie box and place it on the plate",
+  "odd": {
+   "base": 0.8,
+   "ko_img": 0.8,
+   "ko_wall": 0.8,
+   "kow_vg_g075": 0.8,
+   "psg": 0.68
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 9,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_out",
+  "instruction": "pick up the black bowl next to the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.28,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.12
+  },
+  "target_wrist_vis": 0.36,
+  "text_casualty": true,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 10,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 12,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_out",
+  "instruction": "pick up the black bowl on the wooden cabinet and place it on the plate",
+  "odd": {
+   "base": 0.84,
+   "ko_img": 0.52,
+   "ko_wall": 0.12,
+   "kow_vg_g075": 0.48,
+   "psg": 0.96
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": true,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 13,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_out",
+  "instruction": "pick up the black bowl on the wooden cabinet and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.4
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-S",
+  "task": 14,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the ramekin and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-S"
+ },
+ {
+  "block": "CF-O",
+  "task": 0,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_sel",
+  "instruction": "pick up the cream cheese and place it in the basket",
+  "odd": {
+   "base": 0.08,
+   "ko_img": 0.12,
+   "ko_wall": 0.16,
+   "kow_vg_g075": 0.4,
+   "psg": 0.2
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-O"
+ },
+ {
+  "block": "CF-O",
+  "task": 1,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the butter and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-O"
+ },
+ {
+  "block": "CF-O",
+  "task": 2,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the tomato sauce and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-O"
+ },
+ {
+  "block": "CF-O",
+  "task": 3,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_in",
+  "instruction": "pick up the salad dressing and place it in the basket",
+  "odd": {
+   "base": 0.16,
+   "ko_img": 0.08,
+   "ko_wall": 0.04,
+   "kow_vg_g075": 0.24,
+   "psg": 0.36
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-O"
+ },
+ {
+  "block": "CF-O",
+  "task": 4,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the milk and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-O"
+ },
+ {
+  "block": "CF-O",
+  "task": 5,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the bbq sauce and place it in the basket",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-O"
+ },
+ {
+  "block": "CF-O",
+  "task": 6,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_sel",
+  "instruction": "pick up the ketchup and place it in the basket",
+  "odd": {
+   "base": 0.04,
+   "ko_img": 0.04,
+   "ko_wall": 0.32,
+   "kow_vg_g075": 0.44,
+   "psg": 0.08
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-O"
+ },
+ {
+  "block": "CF-O",
+  "task": 8,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_sel",
+  "instruction": "pick up the alphabet soup and place it in the basket",
+  "odd": {
+   "base": 0.44,
+   "ko_img": 0.44,
+   "ko_wall": 0.72,
+   "kow_vg_g075": 0.92,
+   "psg": 0.8
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-O"
+ },
+ {
+  "block": "CF-OOD",
+  "task": 1,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_in",
+  "instruction": "pick up the coke can and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.24
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-OOD"
+ },
+ {
+  "block": "CF-OOD",
+  "task": 2,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "VG_sel",
+  "instruction": "pick up the coke can and place it on the plate",
+  "odd": {
+   "base": 0.52,
+   "ko_img": 0.6,
+   "ko_wall": 0.76,
+   "kow_vg_g075": 0.72,
+   "psg": 0.36
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-OOD"
+ },
+ {
+  "block": "CF-OOD",
+  "task": 3,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the cup and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-OOD"
+ },
+ {
+  "block": "CF-OOD",
+  "task": 9,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the apple and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 0.12,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-OOD"
+ },
+ {
+  "block": "CF-OOD",
+  "task": 10,
+  "inits": [
+   0
+  ],
+  "subset": "PROBE",
+  "instruction": "pick up the apple and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.0
+  },
+  "target_wrist_vis": 1.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-OOD"
+ },
+ {
+  "block": "CF-OOD",
+  "task": 12,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_exec",
+  "instruction": "pick up the banana and place it on the plate",
+  "odd": {
+   "base": 0.2,
+   "ko_img": 0.04,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.16,
+   "psg": 0.64
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-OOD"
+ },
+ {
+  "block": "CF-OOD",
+  "task": 13,
+  "inits": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20,
+   22,
+   24,
+   26,
+   28,
+   30
+  ],
+  "subset": "PSG_out",
+  "instruction": "pick up the banana and place it on the plate",
+  "odd": {
+   "base": 0.0,
+   "ko_img": 0.0,
+   "ko_wall": 0.0,
+   "kow_vg_g075": 0.0,
+   "psg": 0.16
+  },
+  "target_wrist_vis": 0.0,
+  "text_casualty": false,
+  "job": "/outputs/VLA-activation-masking-train/kvmask/guide/pro/runs/psgcf-base/jobs/psg-CF-OOD"
+ }
+]
