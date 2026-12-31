@@ -20,3 +20,10 @@
   - Goal train: kv_img 효과 proj_I 0.822 [0.80, 0.84]. site E (expert가 읽음): 층 14만 kv_img 0.486 [0.46, 0.51], 층 14만 A 0.187; head 하나만 kv_img L14h1 0.155 [0.14, 0.17] · L14h0 0.147 [0.13, 0.16] · L16h3 0.057 · L14h3 0.032, 그 밖은 ≤ 0.01; head 하나만 A L14h1 0.507 (−0.32) · L14h0 0.577 (−0.24) · L16h3 0.723 (−0.10). site V (VLM 이미지 ← text): L4–7만 열기 0.375 [0.34, 0.41], L4–7 고정 0.247; 한 층만 열기 최대 L7 0.066; head 하나만 열기 최대 L6h4 0.027, head 하나 고정 최대 L6h4 −0.06 · L9h3 −0.05 · L8h7 −0.04 · L3h5 −0.03 (모두 CI가 0을 안 지남).
   - 집합 사이: site E 상위 4 head는 모든 집합에서 같은 4개 {L14h0, L14h1, L16h3, L14h3} (순서만 다름: compose · long은 h0 > h1); site V 상위는 {L6h4, L3h5, L9h3, L6h1, L8h7, L7h1, L4h2}가 집합마다 섞여 나옴.
 - 다음 단계 (top-k, 선별 init 5–9) 준비: Goal · Object frame은 phase30 baseline에 init 0–9가 있음. Long init 5–9 self run을 새로 (frames_long/self_i5_9, run_eval C0 과제 0 · 1, seed 7, SC_WIRE=1, GPU 6; 기존 self와 같은 설정에서 --init-start 5만 다름). 규칙에서 해석이 필요한 부분 ("층 단위 기준"이 무엇인지, 순위를 매길 집합, 어떤 k도 0.8배에 닿지 않을 때)은 사람에게 물음 — 답을 받기 전에는 top-k 행을 돌리지 않음.
+
+## 사람 결정 (top-k 단계 해석, 12-31 11:00, 결과 보기 전 — screen 결과만 본 상태, init 5–9 frame은 아직 안 돌림)
+- "층 단위 기준" = 선택된 top-k head가 속한 층 전체 (그 층들의 모든 head를 같은 방식으로 patch한 행; site E k = 1 · 2 → 층 {14}, k = 4 → {14, 16}, k = 8 → {8, 13, 14, 16, 17}; site V k = 1 → {6}, 2 → {3, 6}, 4 → {3, 6, 9}, 8 → {3, 6, 7, 8, 9, 10, 12}).
+- 순위 집합 = Goal train 88쌍 (screen의 단일 head sV / sE 쌍 점수 평균). 다른 집합은 같은 head로 재기만.
+- 어떤 k도 0.8배에 닿지 않는 site는 "분산"으로 보고 closed-loop를 생략 (k 곡선과 층 기준 대비 비율만 보고).
+- 운용 (사람 결정을 따른 내 해석, 결과 보기 전 고정): "닿는다" = Goal train 쌍 평균의 비율 mean(top k) / mean(층 기준) ≥ 0.8 (점 추정; 쌍 bootstrap CI 하한도 함께 보고하고, 점 추정과 CI 하한의 판정이 다르면 사람에게 알림). 필요 쪽 (nV / nE top k)은 보조로 같은 방식의 몫 (기준 − top k) / (기준 − 층) 만 보고.
+- 12-31 11:07 top-k 단계 시작 (phase47_heads.py libero --stage topk, GPU 6, PID 371540, logs/libero_topk.log): 106쌍 × 선별 init 5–9의 잡기 전 호출 2개 (Long은 frames_long/self_i5_9), 40행 (k = 1 · 2 · 4 · 8 × {s, n} × {top, lay} × {V, E} + sV / nV W4-7 · sE / nE L14 · 점검 4). 순위는 libero_topk/topk_rank.json. smoke (ga0b1, frame 2개): 점검 V:none 0.004 · 0.039, V:all 0.002 · 0.051, E:none 0.002 · 0.018, E:all 0.002 · 0.021 (‖d‖가 작은 frame 0.235에서 큼), frame당 약 5 s.

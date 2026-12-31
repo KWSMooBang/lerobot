@@ -38,6 +38,8 @@ Site V also records a mediator: per layer, the projection of the image values' c
 Usage (sc-layout venv, PYTHONPATH=<repo>/src):
   python phase47_heads.py libero --gpu 6 [--limit-pairs 1 --limit-frames 1 --smoke]
   python phase47_heads.py libero-summary
+  python phase47_heads.py libero --gpu 6 --stage topk      # stage 2: top-k heads on selection inits 5–9
+  python phase47_heads.py libero-topk-summary
 """
 
 from __future__ import annotations
@@ -342,12 +344,13 @@ def screen_frame(hp: HeadPatcher, rows: list[dict], make_batch: Any, sents: tupl
 # ------------------------------------------------------------------ LIBERO
 
 
-def long_frames(a: int, inits: int, n_pre: int) -> list[dict]:
-    """Pre-grasp calls of the Long self runs (frames_long/self, condition C0 = the task's own instruction)."""
-    root = OUT / "frames_long" / "self"
+def long_frames(a: int, inits: int, n_pre: int, root: Path | None = None, init_lo: int = 0) -> list[dict]:
+    """Pre-grasp calls of the Long self runs (frames_long/self: inits 0–4; frames_long/self_i5_9: 5–9; condition C0 =
+    the task's own instruction), inits init_lo … inits − 1."""
+    root = root or OUT / "frames_long" / "self"
     eps = {(e["task_id"], e["init_idx"]): e for e in map(json.loads, (root / "episodes.jsonl").read_text().splitlines())}
     out = []
-    for i in range(inits):
+    for i in range(init_lo, inits):
         if (a, i) not in eps:
             continue
         wire_p = next((root / "wire" / "libero_10" / f"task{a:02d}").glob(f"*init{i:02d}.npz"))
@@ -376,6 +379,55 @@ def libero_pairs() -> list[dict]:
     return out
 
 
+TOPK = (1, 2, 4, 8)
+
+
+def topk_rows(scores_csv: Path) -> tuple[list[dict], dict]:
+    """Stage 2 (PROTOCOL: decided before the screen; reference and ranking set decided by the person 12-31 11:00):
+    the top-k single heads of sV / sE by the Goal-train pair score of the screen, patched together, and the layer-level
+    reference = every head of the layers those k heads sit in. Also the necessity counterparts (nV / nE) and the
+    screen's reference rows."""
+    import pandas as pd
+
+    df = pd.read_csv(scores_csv)
+    d = df[(df.set == "train") & df["head"].notna()]
+    rank = {}
+    for k_ in ("sV", "sE"):
+        h = d[d.kind == k_].sort_values("mean", ascending=False).head(max(TOPK))
+        rank[k_] = [(int(r["layer"]), int(r["head"]), float(r["mean"])) for _, r in h.iterrows()]
+    zero = np.zeros((N_LAYERS, N_HEADS), bool)
+
+    def heads(hs: list) -> np.ndarray:
+        m = zero.copy()
+        for L, h, _ in hs:
+            m[L, h] = True
+        return m
+
+    def layers(hs: list) -> np.ndarray:
+        m = zero.copy()
+        m[sorted({L for L, _, _ in hs})] = True
+        return m
+
+    rows: list[dict] = []
+    for k in TOPK:
+        hv, he = rank["sV"][:k], rank["sE"][:k]
+        rows += [dict(name=f"sV:top{k}", site="V", frz=~heads(hv)), dict(name=f"sV:lay{k}", site="V", frz=~layers(hv)),
+                 dict(name=f"nV:top{k}", site="V", frz=heads(hv)), dict(name=f"nV:lay{k}", site="V", frz=layers(hv)),
+                 dict(name=f"sE:top{k}", site="E", base="A", alt=heads(he)),
+                 dict(name=f"sE:lay{k}", site="E", base="A", alt=layers(he)),
+                 dict(name=f"nE:top{k}", site="E", base="I", alt=heads(he)),
+                 dict(name=f"nE:lay{k}", site="E", base="I", alt=layers(he))]
+    w47 = zero.copy()
+    w47[4:8] = True
+    l14 = zero.copy()
+    l14[14] = True
+    rows += [dict(name="sV:W4-7", site="V", frz=~w47), dict(name="nV:W4-7", site="V", frz=w47),
+             dict(name="V:none", site="V", frz=zero.copy()), dict(name="V:all", site="V", frz=~zero),
+             dict(name="sE:L14", site="E", base="A", alt=l14), dict(name="nE:L14", site="E", base="I", alt=l14),
+             dict(name="E:none", site="E", base="A", alt=zero.copy()), dict(name="E:all", site="E", base="A", alt=~zero)]
+    return rows, rank
+
+
 def libero(args: argparse.Namespace) -> None:
     os.environ["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
     import torch
@@ -387,9 +439,14 @@ def libero(args: argparse.Namespace) -> None:
     def log(msg: str) -> None:
         print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
-    od = OUT / "libero"
+    topk = args.stage == "topk"
+    od = OUT / ("libero_topk" if topk else "libero")
     (od / "pairs").mkdir(parents=True, exist_ok=True)
-    rows = make_rows(parse_layers(args.v_layers), parse_layers(args.e_layers))
+    if topk:  # stage 2: other frames (selection inits 5–9), heads ranked on the screen's Goal-train scores
+        rows, rank = topk_rows(OUT / "libero" / "summary" / "scores.csv")
+        (od / "topk_rank.json").write_text(json.dumps(rank, indent=1))
+    else:
+        rows = make_rows(parse_layers(args.v_layers), parse_layers(args.e_layers))
     (od / "rows.json").write_text(json.dumps([r["name"] for r in rows]))
     pairs = libero_pairs()
     if args.pairs:
@@ -410,8 +467,12 @@ def libero(args: argparse.Namespace) -> None:
         if fo.exists() and not args.smoke:
             continue
         t0 = time.time()
-        frames = (long_frames(pr["a"], 5, 2) if pr["suite"] == "libero_10"
-                  else frames_for(PHASE30, pr["suite"], pr["a"], 5, 2, 0))
+        if topk:
+            frames = (long_frames(pr["a"], 10, 2, OUT / "frames_long" / "self_i5_9", 5) if pr["suite"] == "libero_10"
+                      else [f for f in frames_for(PHASE30, pr["suite"], pr["a"], 10, 2, 0) if f["init"] >= 5])
+        else:
+            frames = (long_frames(pr["a"], 5, 2) if pr["suite"] == "libero_10"
+                      else frames_for(PHASE30, pr["suite"], pr["a"], 5, 2, 0))
         frames = [f for f in frames if f["phase"] == "pre"]
         if args.limit_frames:
             frames = frames[: args.limit_frames]
@@ -447,7 +508,8 @@ def libero(args: argparse.Namespace) -> None:
             nm = [r["name"] for r in rows]
             P = np.stack(R["proj"])
             num = (P * np.array(R["dist"])[:, None] ** 2).sum(0) / (np.array(R["dist"]) ** 2).sum()
-            for k in ("V:none", "V:all", "E:none", "E:all", "sE:W12-15", "nV:W4-7", "sV:W4-7", "sE:L14", "nE:L14"):
+            for k in [x for x in ("V:none", "V:all", "E:none", "E:all", "sE:W12-15", "nV:W4-7", "sV:W4-7", "sE:L14",
+                                  "nE:L14", "sE:top2", "sE:lay2", "sV:top8", "sV:lay8") if x in nm]:
                 log(f"  {k:10s} pooled proj {num[nm.index(k)]:+.3f}")
             top = np.argsort(-num)[:12]
             log("  top rows: " + ", ".join(f"{nm[i]} {num[i]:+.2f}" for i in top))
@@ -613,6 +675,69 @@ def libero_summary(args: argparse.Namespace) -> None:
                                                 for _, r in h.iterrows()))
 
 
+
+def libero_topk_summary(args: argparse.Namespace) -> None:
+    """Stage 2 summary: per set, pair means (pair bootstrap, seed 109) of the top-k rows and their layer references;
+    ratio_k = mean(s·:top k) / mean(s·:lay k) (sufficiency; bootstrap of the ratio of means over the same pair
+    resamples) and the necessity share (ref − mean(n·:top k)) / (ref − mean(n·:lay k)), ref = V:none / E:all.
+    k* (Goal train, per site) = smallest k with ratio_k ≥ 0.8 (point estimate; the CI lower end is reported too)."""
+    import pandas as pd
+
+    od = OUT / "libero_topk"
+    so = od / "summary"
+    so.mkdir(exist_ok=True)
+    names, metas, A = pair_scores(od)
+    col = {n: j for j, n in enumerate(names)}
+    sets = set_index(metas)
+    rng = np.random.default_rng(SEED)
+    rows, kst = [], {}
+    for st, ii in sets.items():
+        S = A["proj"][ii]
+        n = len(ii)
+        means = np.empty((args.draws, S.shape[1]), np.float64)
+        for b0 in range(0, args.draws, 250):
+            jj = rng.integers(0, n, (min(250, args.draws - b0), n))
+            means[b0:b0 + len(jj)] = S[jj].mean(1)
+        mu = S.mean(0)
+        for nm, j in col.items():
+            rows.append(dict(set=st, row=nm, pairs=n, mean=mu[j], lo=np.percentile(means[:, j], 2.5),
+                             hi=np.percentile(means[:, j], 97.5)))
+        for site, ref in (("V", "V:none"), ("E", "E:all")):
+            for k in TOPK:
+                t, l_ = col[f"s{site}:top{k}"], col[f"s{site}:lay{k}"]
+                rb = means[:, t] / means[:, l_]
+                nt, nl, r0 = col[f"n{site}:top{k}"], col[f"n{site}:lay{k}"], col[ref]
+                nb = (means[:, r0] - means[:, nt]) / (means[:, r0] - means[:, nl])
+                rows.append(dict(set=st, row=f"ratio_s{site}_k{k}", pairs=n, mean=mu[t] / mu[l_],
+                                 lo=np.percentile(rb, 2.5), hi=np.percentile(rb, 97.5)))
+                rows.append(dict(set=st, row=f"share_n{site}_k{k}", pairs=n,
+                                 mean=(mu[r0] - mu[nt]) / (mu[r0] - mu[nl]),
+                                 lo=np.percentile(nb, 2.5), hi=np.percentile(nb, 97.5)))
+    df = pd.DataFrame(rows)
+    df.to_csv(so / "scores.csv", index=False)
+    tr = df[df.set == "train"].set_index("row")
+    for site in ("V", "E"):
+        ks = [k for k in TOPK if tr.loc[f"ratio_s{site}_k{k}", "mean"] >= 0.8]
+        ks_lo = [k for k in TOPK if tr.loc[f"ratio_s{site}_k{k}", "lo"] >= 0.8]
+        kst[site] = dict(k_star=min(ks) if ks else None, k_star_ci_lower=min(ks_lo) if ks_lo else None,
+                         closed_loop=bool(ks))
+    rank = json.loads((od / "topk_rank.json").read_text())
+    (so / "decision.json").write_text(json.dumps(dict(
+        rule="smallest k with mean(top k) / mean(layers of those heads) ≥ 0.8 on Goal train (point estimate); "
+             "no k → 'distributed', no closed-loop (person 12-31)", k=kst, rank=rank,
+        draws=args.draws, seed=SEED, sets={k: len(v) for k, v in sets.items()}), indent=1))
+    chk = {k: dict(max=float(max(c[0][k] for c in A["chk"])), median=float(np.median([c[0][k] for c in A["chk"]])))
+           for k in ("V:none", "V:all", "E:none", "E:all", "Vall_kv_maxabs")}
+    (so / "checks.json").write_text(json.dumps(chk, indent=1))
+    with pd.option_context("display.width", 200, "display.max_rows", 400):
+        for st in ("train", "object", "compose", "long", "all"):
+            if st in sets:
+                print(f"== {st} ({len(sets[st])} pairs)")
+                print(df[df.set == st][["row", "mean", "lo", "hi"]].round(3).to_string(index=False))
+    print(json.dumps(kst))
+    print(json.dumps(chk))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -626,10 +751,13 @@ def main() -> None:
     p.add_argument("--v-chunk", type=int, default=24)
     p.add_argument("--e-chunk", type=int, default=64)
     p.add_argument("--smoke", action="store_true", help="print timings / checks / top rows, write nothing")
+    p.add_argument("--stage", default="screen", choices=("screen", "topk"))
     p = sub.add_parser("libero-summary")
     p.add_argument("--draws", type=int, default=10_000)
+    p = sub.add_parser("libero-topk-summary")
+    p.add_argument("--draws", type=int, default=10_000)
     a = ap.parse_args()
-    {"libero": libero, "libero-summary": libero_summary}[a.cmd](a)
+    {"libero": libero, "libero-summary": libero_summary, "libero-topk-summary": libero_topk_summary}[a.cmd](a)
 
 
 if __name__ == "__main__":
