@@ -33,3 +33,11 @@
   - site V (순위 L6h4 · L3h5 · L9h3 · L6h1 · L8h7 · L7h1 · L10h0 · L12h1): 비율 k1 0.54 · k2 0.58 · k4 0.65 · k8 0.44 (top 8 0.294 / 층 7개 0.675); 필요 쪽 몫 0.56 · 0.64 · 0.73 · 0.62.
   - 다른 집합 (보조): site E k2 비율 Object 0.80 [0.76, 0.84] · compose 0.73 · Long 0.85, k4 0.98–1.00 — Goal train과 같은 모양. site V k4 비율 Object 0.82 [0.77, 0.86] · Long 0.79 (Goal train 0.65; 판정은 Goal train만, 탐색적 관찰로만 적음).
   - closed-loop (held-out init 20–29) 설계의 해석이 필요한 부분은 사람에게 물음.
+
+## 사람 결정 (closed-loop 설계, 12-31 12:40, closed-loop 결과 보기 전)
+- 조건 (쌍마다 7개 × 10 episode, held-out init 20–29): base_A, base_B, kv_img (모든 층 이미지 K/V ← B), sE_top2 (expert 층 14의 query head 1 · 0만 B의 이미지 K/V를 읽고 나머지는 A), sE_L14 (층 14의 모든 head가 B 이미지 K/V; 기준), nE_top2 (모든 층 이미지 K/V ← B, 다만 층 14의 head 1 · 0은 A를 읽음), nE_L14 (층 14 전체만 A; 필요 기준). 텍스트 K/V는 모두 A (T105 kv_img와 같음).
+- 쌍: T105 LIBERO follow 106쌍 전부 (742 job · 7,420 episode).
+- 확인 기준: Goal train에서 B 성공률 비율 sE_top2 / sE_L14 ≥ 0.8 (점 추정; T105와 같은 계층 bootstrap CI 함께 보고)이면 "closed-loop에서 확인됨", 못 미치면 "closed-loop에서는 약함"으로 보고. 필요 쪽은 보조 (몫 (kv_img − nE_top2) / (kv_img − nE_L14)).
+- GPU: 6번에서 T110과 함께 (동시 2–3 job).
+- 운용 (결과 보기 전 고정): 비율 = Goal train의 쌍 평균 B 성공률끼리의 비 mean_p B(sE_top2) / mean_p B(sE_L14) (open-loop 규칙과 같은 '평균의 비'; 쌍별 비율 평균은 10 episode에서 분모 0인 쌍이 생겨 쓰지 않음), CI는 T105와 같은 두 단계 bootstrap (쌍 재표집 → episode binomial, 10,000, seed 109). 점 추정과 CI 하한의 판정이 다르면 사람에게 알림.
+- 구현 (12-31 12:41): patch_hooks "expert_heads" ([{layer, heads, read: patched | clean}]; expert의 eager attention을 감싸 고른 query head 출력만 다른 prefix cache로 다시 계산 = phase47 HeadPatcher site E와 같은 방식). 확인 (phase47_eh_check.py, ga0b1 · oa0b2 × frame 2, closed/eh_check.json): head 8개 patched = sE_L14, head 없음 = base_A, head 8개 clean = nE_L14 모두 max |Δ| 0; 층 14 attention 교체가 호출당 10번 (denoising step마다); closed-loop 경로의 첫 chunk가 open-loop 저장 행과 ‖Δ‖ / ‖d‖ 0.002–0.009 (‖d‖ 0.235인 frame 0.04) — 패치 없는 base_A도 같은 크기로 달라 batch 수치 차이. runner phase47_closed.py (T105 phase43_paper.run_jobs 재사용, 결과 closed/<cond>/<pair>/).

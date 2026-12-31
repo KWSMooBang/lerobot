@@ -78,6 +78,16 @@ T105 options (paper-grade runs, phase43):
   key set: the source's own keys outside Y plus the given prompt's keys in Y, each with its own padding).
   Entries may overlap (img and cam2 at one layer): a query position in several X reads the union of their Y.
 
+T109 option (per-head expert reading, phase47 closed-loop):
+- "expert_heads": [{"layer": L, "heads": [h, ...], "read": "patched" | "clean"}] — at action-expert layer L only the
+  listed query heads read a different prefix cache from the other heads of that layer: "patched" = those heads read
+  the patched cache (the kv entries' result) and every other head of layer L reads the given prompt's clean cache;
+  "clean" = those heads read the clean cache and the others the patched one. Gemma's expert is multi-query (8 query
+  heads, 1 K/V head), so a head choice is a choice of which queries read which keys / values. Implemented as
+  phase47_heads.HeadPatcher's site E: eager attention as usual, then the chosen heads' outputs recomputed (eager)
+  with the other prefix keys / values; heads [] with "patched" = no patch at L, all 8 heads = kv at L as given.
+  Image-region kv entries (or equal token counts) only; not with kv_steps.
+
 SC_PATCH='<json>' (or a path):
     {"swap": [[" stove", " plate"]],
      "resid": [{"layer": 8, "region": "img"}],
@@ -209,6 +219,12 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     alt_map = {t: list(v) for t, v in spec.get("alt_map", {}).items()}  # T105 resample ablation
     alt_seed = int(spec.get("alt_seed", 0))
     edges = [dict(e) for e in spec.get("edges", [])]  # T105 edge freeze in the source pass
+    expert_heads = [dict(e) for e in spec.get("expert_heads", [])]  # T109 per-head expert reading
+    n_eh = int(pwe.gemma_expert.config.num_attention_heads)
+    for e in expert_heads:
+        assert e.get("read", "patched") in ("patched", "clean") and all(0 <= h < n_eh for h in e["heads"]), e
+    assert len({e["layer"] for e in expert_heads}) == len(expert_heads), "one expert_heads entry per layer"
+    assert not expert_heads or kv_steps is None, "expert_heads with kv_steps is not supported"
     src_img_cams = list(spec.get("src_images", []))  # T105 visual route
     assert all(c in ("cam1", "cam2", "cam3") for c in src_img_cams), src_img_cams
     assert not src_img_cams or (spec.get("source_map") and n_src_ok(spec)), "src_images: one source_map source"
@@ -406,6 +422,7 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         st["step"] = 0
         st.pop("ae_pad", None)
         st.pop("clean_cache", None)
+        st["eh"] = None
         if not st.get("active", True):
             return orig_fwd(*a, **kw)
         check_regions()
@@ -444,6 +461,8 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         mode["m"] = "patch"
         out, cache = orig_fwd(*a, **kw)
         mode["m"] = None
+        eh_clean = {e["layer"]: (cache.layers[e["layer"]].keys, cache.layers[e["layer"]].values)
+                    for e in expert_heads}  # T109: kv patches below assign new tensors, so these stay clean
         if kv_steps is not None:  # the cache read at the other denoising steps
             ref = clean if clean is not None else cache
             st["clean_layers"] = [tuple(x) for x in ref]  # (keys, values, sliding window) per layer, as listen_tools
@@ -551,6 +570,22 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                         dv = slay.values.float() - lay.values.float()
                         new_v = (lay.values.float() + c * (dv @ Q)).to(lay.values.dtype)
                     lay.values = torch.where(m, new_v, lay.values)
+        if expert_heads:  # T109: per layer, the cache the chosen heads read instead of the layer's main cache
+            assert all(k["region"] in IMG_REGIONS for k in kv) or st.get("equal_len", True),                 "expert_heads: image-region kv only with a source of another token count"
+            eh = {}
+            for e in expert_heads:
+                L = e["layer"]
+                lay = cache.layers[L]
+                ck, cv = eh_clean[L]
+                hm = torch.zeros(n_eh, dtype=torch.bool, device=lay.keys.device)
+                hm[list(e["heads"])] = True
+                if e.get("read", "patched") == "patched":
+                    eh[L] = (hm, lay.keys, lay.values)
+                    lay.keys, lay.values = ck, cv
+                else:
+                    eh[L] = (hm, ck, cv)
+                stats["expert_heads"][f"L{L} setup"] += 1
+            st["eh"] = eh
         rec.clear()
         rec_clean.clear()
         for m in mlp + attn:
@@ -606,6 +641,30 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
 
         AttentionInterface.register("edge", edge_attn)
 
+    eh_orig = None
+    if expert_heads:  # T109: the expert's eager attention with chosen heads reading another prefix cache
+        from transformers.models.gemma import modeling_gemma as mg
+
+        eh_orig = mg.eager_attention_forward
+        expert_ids = {id(layer.self_attn) for layer in pwe.gemma_expert.model.layers}
+
+        def eh_attn(module: Any, query: Any, key: Any, value: Any, attention_mask: Any, scaling: float = 1.0,
+                    dropout: float = 0.0, **kwa: Any) -> tuple[Any, Any]:
+            out, w = eh_orig(module, query, key, value, attention_mask, scaling=scaling, dropout=dropout, **kwa)
+            E = st.get("eh")
+            if not E or id(module) not in expert_ids or module.layer_idx not in E:
+                return out, w
+            hm, ak, av = E[module.layer_idx]
+            Pp = key.shape[2] - query.shape[2]  # key = [cached prefix; suffix]
+            assert Pp == ak.shape[2], (Pp, ak.shape)
+            ka = torch.cat([ak.to(key.dtype), key[:, :, Pp:]], 2)
+            va = torch.cat([av.to(value.dtype), value[:, :, Pp:]], 2)
+            o2, _ = eh_orig(module, query, ka, va, attention_mask, scaling=scaling, dropout=dropout, **kwa)
+            stats["expert_heads"][f"L{module.layer_idx} attn"] += 1
+            return torch.where(hm[None, None, :, None], o2, out), w  # out: (B, q, heads, d)
+
+        mg.eager_attention_forward = eh_attn  # GemmaAttention looks it up at call time (as phase47 HeadPatcher)
+
     model.embed_prefix = embed_wrapped
     pwe.forward = fwd_wrapped
     model.denoise_step = denoise_wrapped
@@ -614,6 +673,10 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         for h in handles:
             h.remove()
         del model.embed_prefix, pwe.forward, model.denoise_step  # back to the class methods
+        if eh_orig is not None:
+            from transformers.models.gemma import modeling_gemma as mg
+
+            mg.eager_attention_forward = eh_orig
 
     st["detach"] = detach
     _ACTIVE[id(policy)] = st
