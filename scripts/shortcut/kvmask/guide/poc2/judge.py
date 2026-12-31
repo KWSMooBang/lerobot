@@ -58,6 +58,8 @@ def main() -> None:
     ap.add_argument("runs", nargs="*")
     ap.add_argument("--ref", action="append", default=[])
     ap.add_argument("--csv", default="")
+    ap.add_argument("--vg", default="", help="PoC rerun of kow_vg_g075 (run id): the primary kow_vg reference")
+    ap.add_argument("--psg", default="", help="PoC rerun of psg (run id): the primary psg reference")
     a = ap.parse_args()
     man = json.load(open(HERE / "manifest.json"))
     sub: dict = defaultdict(list)
@@ -71,6 +73,21 @@ def main() -> None:
         print("WARNING formal episodes missing:", miss)
     cands = [(r, r) for r in a.runs] + [tuple(x.split("=", 1)) for x in a.ref]
     C = {name: run(rid) for name, rid in cands}
+    # primary references: the PoC reruns when given (same in-env history as the candidates), else the formal runs
+    VG = run(a.vg) if a.vg else E["kow_vg_g075"]
+    PS = run(a.psg) if a.psg else E["psg"]
+    tag_vg = f"rerun {a.vg}" if a.vg else "formal"
+    tag_ps = f"rerun {a.psg}" if a.psg else "formal"
+    for nm, D, m in (("kow_vg rerun", VG if a.vg else None, "kow_vg_g075"), ("psg rerun", PS if a.psg else None, "psg")):
+        if D is None:
+            continue
+        print(f"{nm}: {len(D)} ep; per subset rerun vs formal (succ, agreement):")
+        for s_ in ORDER + ["all"]:
+            ks = [k for k in ([k for ss in ORDER for k in sub[ss]] if s_ == "all" else sub[s_]) if k in D and k in E[m]]
+            if ks:
+                print(f"  {s_:10s} {len(ks):4d}  rerun {sum(D[k] for k in ks):4d}  formal {sum(E[m][k] for k in ks):4d}  "
+                      f"agree {sum(D[k] == E[m][k] for k in ks)}/{len(ks)}")
+    print(f"primary references: kow_vg = {tag_vg}, psg = {tag_ps}")
     rows = []
     hdr = f"{'subset':10s} {'n':>4s} | " + " ".join(f"{m[:7]:>7s}" for m in REFS) + " | goal"
     print(hdr)
@@ -85,12 +102,12 @@ def main() -> None:
               f"{'w:l vs psg':>10s} {'p':>7s} | goal")
         for s in ORDER + ["all"]:
             ks0 = [k for ss in ORDER for k in sub[ss]] if s == "all" else sub[s]
-            ks = [k for k in ks0 if k in D and all(k in E[m] for m in ("kow_vg_g075", "psg"))]
+            ks = [k for k in ks0 if k in D and k in VG and k in PS]
             if not ks:
                 continue
-            sv, sp = sum(E["kow_vg_g075"][k] for k in ks), sum(E["psg"][k] for k in ks)
-            xv, yv, pv = mcn(D, E["kow_vg_g075"], ks)
-            xp, yp, pp = mcn(D, E["psg"], ks)
+            sv, sp = sum(VG[k] for k in ks), sum(PS[k] for k in ks)
+            xv, yv, pv = mcn(D, VG, ks)
+            xp, yp, pp = mcn(D, PS, ks)
             sc = sum(D[k] for k in ks)
             print(f"{s:10s} {len(ks):4d} {sc:5d} | {sv:6d} {f'{xv}:{yv}':>10s} {pv:7.3g} | {sp:4d} {f'{xp}:{yp}':>10s} "
                   f"{pp:7.3g} | {GOAL.get(s, '')}")
