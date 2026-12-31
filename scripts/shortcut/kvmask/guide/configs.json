@@ -10008,5 +10008,137 @@
    "k": 16,
    "norm": true
   }
+ },
+ "kow_vg_L12_15_g075": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 0.75,
+   "region": "cam2",
+   "layers": [
+    12,
+    13,
+    14,
+    15
+   ],
+   "norm": true
+  }
+ },
+ "kow_vg_L12_15_g15": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 1.5,
+   "region": "cam2",
+   "layers": [
+    12,
+    13,
+    14,
+    15
+   ],
+   "norm": true
+  }
+ },
+ "kow_vg_L12_15_g25": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 2.5,
+   "region": "cam2",
+   "layers": [
+    12,
+    13,
+    14,
+    15
+   ],
+   "norm": true
+  }
  }
 }
