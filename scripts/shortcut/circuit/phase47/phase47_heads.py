@@ -459,6 +459,160 @@ def libero(args: argparse.Namespace) -> None:
             f"proj_I {np.median(R['proj_I']):.2f}; check max " + " ".join(f"{k} {v:.1e}" for k, v in cmax.items()))
 
 
+# ------------------------------------------------------------------ summary
+
+
+SET_ORDER = ("train", "compose", "object", "long_nat", "long_90", "long", "all")
+
+
+def pair_scores(od: Path) -> tuple[list[str], list[dict], dict[str, np.ndarray]]:
+    """Per pair and row: frames pooled as Σ_f proj_f ‖d_f‖² / Σ_f ‖d_f‖² (= Σ⟨e, d⟩ / Σ‖d‖²), also for the 50-step chunk,
+    the kv_img reference proj_I and the image-value mediator."""
+    names = json.loads((od / "rows.json").read_text())
+    metas, out = [], {k: [] for k in ("proj", "proj50", "proj_I", "vmed", "chk")}
+    for f in sorted((od / "pairs").glob("*.npz")):
+        with np.load(f) as z:
+            w = z["dist"].astype(np.float64) ** 2
+            metas.append(json.loads(str(z["meta"])))
+            out["proj"].append((z["proj"] * w[:, None]).sum(0) / w.sum())
+            out["proj50"].append(z["proj50"].mean(0))  # 50-step chunk: d differs, plain frame mean (secondary)
+            out["proj_I"].append(float((z["proj_I"] * w).sum() / w.sum()))
+            out["vmed"].append((z["vmed"] * w[:, None, None]).sum(0) / w.sum())
+            out["chk"].append(json.loads(str(z["chk"])))
+    arr = {k: np.array(v) for k, v in out.items() if k != "chk"}
+    arr["chk"] = out["chk"]
+    return names, metas, arr
+
+
+def set_index(metas: list[dict]) -> dict[str, np.ndarray]:
+    sets = np.array([m["set"] for m in metas])
+    idx = {s: np.nonzero(sets == s)[0] for s in SET_ORDER if (sets == s).any()}
+    idx["long"] = np.nonzero(np.isin(sets, ["long_nat", "long_90"]))[0]
+    idx["all"] = np.arange(len(metas))
+    return {s: idx[s] for s in SET_ORDER if s in idx and len(idx[s])}
+
+
+def boot(S: np.ndarray, draws: int, rng: np.random.Generator, block: int = 250) -> tuple[np.ndarray, np.ndarray]:
+    """Pair bootstrap of the mean of each column of S (pairs × rows): 2.5 / 97.5 percentiles (one resample of pairs
+    per draw, shared by every row)."""
+    n = S.shape[0]
+    means = np.empty((draws, S.shape[1]), np.float32)
+    for b0 in range(0, draws, block):
+        ii = rng.integers(0, n, (min(block, draws - b0), n))
+        means[b0:b0 + len(ii)] = S[ii].mean(1)
+    return np.percentile(means, 2.5, axis=0), np.percentile(means, 97.5, axis=0)
+
+
+def parse_name(nm: str) -> dict:
+    kind, rest = nm.split(":", 1)
+    r = dict(kind=kind, layer=None, head=None, window=None)
+    if rest.startswith("L") and "h" in rest:
+        r["layer"], r["head"] = map(int, rest[1:].split("h"))
+    elif rest.startswith("L"):
+        r["layer"] = int(rest[1:])
+    elif rest.startswith("W"):
+        r["window"] = rest[1:]
+    return r
+
+
+def heatmaps(df: Any, st: str, path: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+
+    # diverging: red (toward A) · neutral gray at 0 · blue (toward B)
+    cmap = LinearSegmentedColormap.from_list("div", ["#a3191a", "#ec4647", "#efefef", "#338ced", "#0e3d7e"])
+    d = df[(df.set == st) & df["head"].notna()]
+    panels = [("nV", "nV  head frozen (image ← text from A)"), ("sV", "sV  only this head open"),
+              ("sE", "sE  only this expert head reads kv_img"), ("nE", "nE  this expert head reads A")]
+    fig, axs = plt.subplots(1, 4, figsize=(15, 6.2), constrained_layout=True)
+    vmax = max(float(d["mean"].abs().max()), 0.05)
+    for ax, (k, title) in zip(axs, panels):
+        m = np.full((N_LAYERS, N_HEADS), np.nan)
+        sig = np.zeros((N_LAYERS, N_HEADS), bool)
+        for _, r in d[d.kind == k].iterrows():
+            m[int(r["layer"]), int(r["head"])] = r["mean"]
+            sig[int(r["layer"]), int(r["head"])] = r.lo > 0 or r.hi < 0
+        if k in ("nV", "nE"):  # necessity: plot the drop from the all-open reference
+            ref = {"nV": "V:none", "nE": "E:all"}[k]
+            m = m - float(df[(df.set == st) & (df.row == ref)]["mean"].iloc[0])
+        im = ax.imshow(m, cmap=cmap, norm=TwoSlopeNorm(0.0, -vmax, vmax), aspect="auto")
+        for L in range(N_LAYERS):
+            for h in range(N_HEADS):
+                if sig[L, h] and abs(m[L, h]) >= 0.02:
+                    ax.text(h, L, f"{m[L, h]:+.2f}".replace("0.", "."), ha="center", va="center", fontsize=6.5,
+                            color="#ffffff" if abs(m[L, h]) > 0.6 * vmax else "#222222")
+        ax.set_title(title + ("\n(minus reference)" if k in ("nV", "nE") else "\n(proj)"), fontsize=9)
+        ax.set_xticks(range(N_HEADS))
+        ax.set_yticks(range(N_LAYERS))
+        ax.set_xlabel("query head")
+        ax.set_ylabel("layer")
+        ax.tick_params(labelsize=7, color="#999999")
+        for sp_ in ax.spines.values():
+            sp_.set_color("#cccccc")
+    fig.colorbar(im, ax=axs, shrink=0.6, label="proj toward B (0 = A, 1 = B); nV · nE: change from the all-open reference")
+    n = int(d["pairs"].iloc[0]) if len(d) else 0
+    fig.suptitle(f"T109 per-head activation patching, open-loop (pi05_libero), set {st}, {n} pairs; "
+                 f"labels: CI excludes 0 and |value| ≥ .02", fontsize=10)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def libero_summary(args: argparse.Namespace) -> None:
+    import pandas as pd
+
+    od = OUT / "libero"
+    so = od / "summary"
+    so.mkdir(exist_ok=True)
+    names, metas, A = pair_scores(od)
+    sets = set_index(metas)
+    rng = np.random.default_rng(SEED)
+    rows = []
+    for st, ii in sets.items():
+        S = A["proj"][ii]
+        lo, hi = boot(S, args.draws, rng)
+        refI = A["proj_I"][ii]
+        for j, nm in enumerate(names):
+            rows.append(dict(set=st, row=nm, **parse_name(nm), pairs=len(ii), mean=float(S[:, j].mean()),
+                             lo=float(lo[j]), hi=float(hi[j]), mean50=float(A["proj50"][ii, j].mean())))
+        rows.append(dict(set=st, row="proj_I", kind="ref", layer=None, head=None, window=None, pairs=len(ii),
+                         mean=float(refI.mean()), lo=np.nan, hi=np.nan, mean50=np.nan))
+    df = pd.DataFrame(rows)
+    df.to_csv(so / "scores.csv", index=False)
+    pd.DataFrame([dict(id=m["id"], set=m["set"], proj_I=A["proj_I"][i],
+                       **{nm: A["proj"][i, j] for j, nm in enumerate(names) if ":" in nm and "h" not in nm.split(":")[1]})
+                  for i, m in enumerate(metas)]).to_csv(so / "pair_layer_scores.csv", index=False)
+    chk = {k: dict(max=float(max(c[0][k] for c in A["chk"])), median=float(np.median([c[0][k] for c in A["chk"]])))
+           for k in ("V:none", "V:all", "E:none", "E:all", "Vall_kv_maxabs")}
+    chk["note"] = ("frame-0 checks per pair: ‖a_row − reference‖ / ‖a_B − a_A‖ on the executed chunk (V:none, E:all vs "
+                   "a_I; V:all, E:none vs a_A); Vall_kv_maxabs = image K/V with every edge frozen vs A. Vnone_v_rel is "
+                   "not used: layer 0's image values do not depend on the text, so its (B − A) denominator is 0.")
+    (so / "checks.json").write_text(json.dumps(chk, indent=1))
+    np.savez_compressed(so / "vmed.npz", names=np.array([n for n in names if n.split(":")[0] in ("nV", "sV", "V")]),
+                        vmed=A["vmed"], sets=json.dumps({k: v.tolist() for k, v in sets.items()}))
+    (so / "meta.json").write_text(json.dumps(dict(draws=args.draws, seed=SEED, unit="pair",
+                                                  sets={k: len(v) for k, v in sets.items()},
+                                                  score="frames pooled: Σ proj_f ‖d_f‖² / Σ ‖d_f‖²")))
+    for st in ("train", "object", "all"):
+        if st in sets:
+            heatmaps(df, st, so / f"heads_{st}.png")
+    with pd.option_context("display.width", 200, "display.max_rows", 300):
+        ref = df[df["head"].isna()]
+        for st in ("train", "object", "compose", "long", "all"):
+            if st not in sets:
+                continue
+            d = ref[ref.set == st]
+            print(f"== {st} ({len(sets[st])} pairs)")
+            print(d[["row", "mean", "lo", "hi"]].round(3).to_string(index=False))
+            for k in ("sV", "sE", "nV", "nE"):
+                h = df[(df.set == st) & (df.kind == k) & df["head"].notna()]
+                h = h.sort_values("mean", ascending=k in ("nV", "nE")).head(8)
+                print(f"  top {k}: " + ", ".join(f"{r["row"].split(':')[1]} {r['mean']:+.3f} [{r.lo:+.2f},{r.hi:+.2f}]"
+                                                for _, r in h.iterrows()))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -472,8 +626,10 @@ def main() -> None:
     p.add_argument("--v-chunk", type=int, default=24)
     p.add_argument("--e-chunk", type=int, default=64)
     p.add_argument("--smoke", action="store_true", help="print timings / checks / top rows, write nothing")
+    p = sub.add_parser("libero-summary")
+    p.add_argument("--draws", type=int, default=10_000)
     a = ap.parse_args()
-    {"libero": libero}[a.cmd](a)
+    {"libero": libero, "libero-summary": libero_summary}[a.cmd](a)
 
 
 if __name__ == "__main__":
