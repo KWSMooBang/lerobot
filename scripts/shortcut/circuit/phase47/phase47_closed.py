@@ -42,7 +42,7 @@ import numpy as np  # noqa: E402
 
 OUT = Path("/outputs/VLA-MI/circuit_tracing/phase47_heads/closed")
 TOPK = Path("/outputs/VLA-MI/circuit_tracing/phase47_heads/libero_topk/topk_rank.json")
-CONDS = ("base_A", "base_B", "kv_img", "sE_top2", "sE_L14", "nE_top2", "nE_L14")
+CONDS = ("sE_top2", "sE_L14", "base_B", "kv_img", "nE_top2", "nE_L14", "base_A")  # the criterion's two first
 INIT_START = 20
 ALL_L = list(range(18))
 SEED = 109
