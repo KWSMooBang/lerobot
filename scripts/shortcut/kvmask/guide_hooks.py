@@ -586,6 +586,21 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 wl = float(omega[L]) if omega is not None else 1.0
                 vp, vm = out.layers[L].values.float(), alt.layers[L].values.float()
                 F = ((vp - vm) * colf).flatten(1).norm(dim=1) / ((vp * colf).flatten(1).norm(dim=1) + 1e-6)  # (B,)
+                colL = col
+                if (sel := g.get("sel")) is not None:  # "sel": {"frac": q}: only the region tokens whose relative
+                    # value change ‖V⁺ − V⁻‖ / ‖V⁺‖ is in the top q of the sample's region (per layer) are guided
+                    dn = (vp - vm).norm(dim=-1)  # (B, Hkv, P)
+                    rel = (dn / (vp.norm(dim=-1) + 1e-6)).amax(1)  # (B, P)
+                    rel = torch.where(reg, rel, torch.full_like(rel, -1.0))
+                    kk = (reg.sum(-1).float() * float(sel["frac"])).ceil().clamp(min=1).long()  # (B,)
+                    srt = rel.sort(-1, descending=True).values
+                    thr = srt.gather(1, (kk - 1)[:, None])  # (B, 1) k-th largest
+                    pick = reg & (rel >= thr)
+                    colL = pick[:, None, :, None]
+                    e_all = (dn.pow(2).sum(1) * reg).sum(-1)
+                    e_sel = (dn.pow(2).sum(1) * pick).sum(-1)
+                    stats[f"vg_sel_energy_L{L}"] += float((e_sel / e_all.clamp(min=1e-9)).mean())
+                    stats["vg_sel_tokens"] += float(pick.sum(-1).float().mean())
                 stats[f"vg_F_L{L}"] += float(F.mean())
                 stats[f"vg_F2_L{L}"] += float(F.pow(2).mean())
                 if homeo is not None:
@@ -609,9 +624,9 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                     xh = xp.float() + gam * dx
                     if g.get("norm", True):
                         xh = xh * xp.float().norm(dim=-1, keepdim=True) / (xh.norm(dim=-1, keepdim=True) + 1e-6)
-                    setattr(out.layers[L], attr, torch.where(col, xh.to(xp.dtype), xp))
-                    stats[f"vguide_d{attr[0]}"] += float(((xh - xp.float()).norm(dim=-1) * col[..., 0]).sum()
-                                                         / col.sum().clamp(min=1))
+                    setattr(out.layers[L], attr, torch.where(colL, xh.to(xp.dtype), xp))
+                    stats[f"vguide_d{attr[0]}"] += float(((xh - xp.float()).norm(dim=-1) * colL[..., 0]).sum()
+                                                         / colL.sum().clamp(min=1))
             if (fx := g.get("flux")) is not None:
                 ls = fx.get("layers_s", list(range(8, 16)))
                 s_ = 0.0
