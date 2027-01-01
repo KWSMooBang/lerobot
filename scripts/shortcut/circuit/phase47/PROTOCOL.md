@@ -50,3 +50,14 @@
 - **판정: 비율 mean B(sE_top2) / mean B(sE_L14) = 0.467 [0.294, 0.674] < 0.8 → "closed-loop에서는 약함"** (점 추정 · CI 하한 판정 같음).
 - 해석에 필요한 맥락 (판정을 바꾸지 않음): 기준인 층 14 전체 (sE_L14)부터 closed-loop B가 0.122로 낮음 (open-loop proj 0.48). 즉 비율은 작은 수끼리의 비 (B episode 수 50 vs 107 / 880). base_B는 현재 12쌍 0.975; kv_img (모든 층) · base_A · nE_*는 아직 → 층 14 전체가 kv_img의 몇 배인지, A 성공률 감소로 본 몫은 최종 요약에서 (A 쪽 지표는 사전 규칙 밖이라 탐색적으로만).
 - 다른 집합 (보조): Object B 0.000 vs 0.020, compose 0 vs 0, Long (5쌍) 0.20 vs 0.22 (비율 0.91 [0.05, 2.0]) — 분모가 0에 가깝거나 쌍이 적어 판정에 쓰지 않음.
+
+## closed-loop 최종 (01-01 20:51 runner 끝: 742 ok, 실패 0; 요약 01-01 21:50)
+- 01-01 20:44 runner가 큐 끝의 sE_L14 ga8b2를 다시 실행 (108 s): run_eval이 끝난 10 ep를 건너뛰었지만 patch_log.json을 빈 stats로 덮어씀 (episodes.jsonl은 12-31 22:47 그대로, init 20–29). episode를 쓴 실행의 stats (12-31 22:5x에 읽어 둔 값: source 호출 600, kv L14-14 img 호출 600, diff_norm 4350927.67, n_pos 307200)로 patch_log.json을 복원하고 (note 필드에 경위), 덮어쓴 파일은 patch_log_rerun_skip.json으로 남김.
+- patch log 점검을 phase47_closed.py check_logs로 옮김 (summary가 closed/checks.json을 씀): 패치 5조건 × 106 job 모두 kv 호출 = 패치 층 수 × source 호출 (> 0), diff_norm > 0, 층 14 포함 여부 (nE_L14만 빠짐), sE_top2 · nE_top2는 expert_heads = 층 14 · head [1, 0] · read patched / clean, head 설정 = 호출, attention 교체 = 호출 × 10; 다른 조건은 head 교체 없음; base_*는 patch log 없음. 불일치 0.
+- 결과 본 뒤 추가한 것 (01-01 19:20, 해석을 돕는 보조 지표; 사전 판정은 바꾸지 않음): 필요성 몫의 CI (같은 두 단계 bootstrap, share_boot), 충분성 기준을 모든 층과 비교한 비율 sE_L14 / kv_img · sE_top2 / kv_img와 CI. 기존 수치가 바뀌지 않도록 난수열을 따로 (default_rng([109, 1])). 그림 (figure 명령, closed/outcomes_{train,all}.png: 조건별 B / A / 다른 학습 과제 / 아무것도 아님 몫).
+- 최종 Goal train (10,000 draws): B 성공 base_A 0.002 · sE_top2 0.057 [0.032, 0.086] · sE_L14 0.122 [0.081, 0.167] · kv_img 0.936 [0.899, 0.967] · nE_L14 0.141 [0.085, 0.203] · nE_top2 0.174 [0.114, 0.239] · base_B 0.975; A 성공 0.978 · 0.739 · 0.595 · 0.003 · 0.590 · 0.495 · 0.000.
+  - **판정 (사전 규칙) 그대로: 충분성 비율 0.467 [0.293, 0.680] < 0.8 → "closed-loop에서는 약함"** (CI는 조건이 더해져 난수 사용 순서가 바뀌면서 중간 값 [0.294, 0.674]에서 조금 달라짐, 점 추정 같음).
+  - 필요성 몫 (kv_img − nE_top2) / (kv_img − nE_L14) = 0.959 [0.920, 0.995]; sE_L14 / kv_img 0.130 [0.087, 0.178], sE_top2 / kv_img 0.061 [0.034, 0.091].
+  - 다른 집합 (보조): 필요성 몫 Object 0.91 [0.73, 1.10] · compose 1.00 [0.88, 1.14] · Long 0.87 [0.41, 2.67] · 전체 0.95 [0.91, 0.99]; 충분성은 Object · compose에서 sE_L14부터 B 0–0.02.
+  - 해석: 층 14 head 1 · 0은 closed-loop에서 지시문 정보가 행동으로 가는 필수 통로 (빠지면 B 0.94 → 0.17)이지만, 혼자서는 (층 14 전체로도) 행동을 B로 바꾸지 못함 — 여러 층이 함께 B를 읽어야 함.
+- 결과 /outputs/VLA-MI/circuit_tracing/phase47_heads/closed/README.md (+ phase47_heads/README.md 단계 색인).
