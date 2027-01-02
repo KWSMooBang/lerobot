@@ -8651,6 +8651,376 @@
    "norm": true
   }
  },
+ "kocam1_txtL8_9": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     8,
+     9
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL8_17_x8_9": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL10_11": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     10,
+     11
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL8_17_x10_11": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     8,
+     9,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL12_13": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     12,
+     13
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL8_17_x12_13": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     8,
+     9,
+     10,
+     11,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL14_15": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     14,
+     15
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL8_17_x14_15": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     16,
+     17
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL16_17": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16,
+     17
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL8_17_x16_17": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15
+    ]
+   }
+  ]
+ },
  "cflow_vlb": {
   "contrastflow": {
    "omega": 2.0,
@@ -8663,6 +9033,1845 @@
    ],
    "zero_init_k": 1,
    "register": "/data3/woosung/ext/cf_register_vlabench.pt"
+  }
+ },
+ "kocam1_wmass": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "mass_swap": "W"
+ },
+ "kow_wmass_smoke": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "mass_swap": "W"
+ },
+ "kocam1_txtL16": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL17": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     17
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL8_17_x16": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     17
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL8_17_x17": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL16_17_noname": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "textnotgt",
+    "layers": [
+     16,
+     17
+    ]
+   }
+  ],
+  "text_src": {
+   "prefix": [
+    {
+     "rows": "all",
+     "cols": "target"
+    }
+   ],
+   "region": "textnotgt",
+   "layers": [
+    16,
+    17
+   ],
+   "attrs": [
+    "keys",
+    "values"
+   ]
+  }
+ },
+ "kocam1_txtL16_17_srcsmoke": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16,
+     17
+    ]
+   }
+  ],
+  "text_src": {
+   "prefix": [],
+   "region": "text",
+   "layers": [
+    16,
+    17
+   ],
+   "attrs": [
+    "keys",
+    "values"
+   ]
+  }
+ },
+ "kocam1_txtL16_17_tm050": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16,
+     17
+    ]
+   }
+  ],
+  "logit_bias": [
+   {
+    "region": "text",
+    "layers": [
+     16,
+     17
+    ],
+    "beta": -0.6931471805599453
+   }
+  ]
+ },
+ "kocam1_txtL16_17_tm025": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16,
+     17
+    ]
+   }
+  ],
+  "logit_bias": [
+   {
+    "region": "text",
+    "layers": [
+     16,
+     17
+    ],
+    "beta": -1.3862943611198906
+   }
+  ]
+ },
+ "kocam1_txtL16_17_hmall": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16,
+     17
+    ]
+   }
+  ],
+  "head_mask": [
+   {
+    "layers": [
+     16,
+     17
+    ],
+    "region": "text",
+    "heads": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL16_17_d": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16,
+     17
+    ]
+   }
+  ]
+ },
+ "kocam1_txtL16_vp_smoke": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "N",
+   "U": "U_name",
+   "k": 16,
+   "zero_u": true
+  }
+ },
+ "kocam1_txtL16_vp_T0": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "T0"
+  }
+ },
+ "kocam1_txtL16_vp_N4": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "N",
+   "U": "U_name",
+   "k": 4
+  }
+ },
+ "kocam1_txtL16_vp_N16": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "N",
+   "U": "U_name",
+   "k": 16
+  }
+ },
+ "kocam1_txtL16_vp_R4": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "R",
+   "U": "U_rel",
+   "k": 4
+  }
+ },
+ "kocam1_txtL16_vp_R16": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "R",
+   "U": "U_rel",
+   "k": 16
+  }
+ },
+ "kocam1_txtL16_vp_T0n": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "T0",
+   "norm": true
+  }
+ },
+ "kocam1_txtL16_vp_N4n": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "N",
+   "U": "U_name",
+   "k": 4,
+   "norm": true
+  }
+ },
+ "kocam1_txtL16_vp_N16n": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "N",
+   "U": "U_name",
+   "k": 16,
+   "norm": true
+  }
+ },
+ "kocam1_txtL16_vp_R4n": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "R",
+   "U": "U_rel",
+   "k": 4,
+   "norm": true
+  }
+ },
+ "kocam1_txtL16_vp_R16n": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "text",
+    "layers": [
+     16
+    ]
+   }
+  ],
+  "v_proj": {
+   "path": "/outputs/VLA-vlm-info/paper_analysis/l1617/proj_L16.npz",
+   "layers": [
+    16
+   ],
+   "region": "text",
+   "mode": "R",
+   "U": "U_rel",
+   "k": 16,
+   "norm": true
+  }
+ },
+ "kow_vg_L12_15_g075": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 0.75,
+   "region": "cam2",
+   "layers": [
+    12,
+    13,
+    14,
+    15
+   ],
+   "norm": true
+  }
+ },
+ "kow_vg_L12_15_g15": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 1.5,
+   "region": "cam2",
+   "layers": [
+    12,
+    13,
+    14,
+    15
+   ],
+   "norm": true
+  }
+ },
+ "kow_vg_L12_15_g25": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 2.5,
+   "region": "cam2",
+   "layers": [
+    12,
+    13,
+    14,
+    15
+   ],
+   "norm": true
+  }
+ },
+ "koimg_vgimg_g075": {
+  "keep_only": [
+   {
+    "region": "cam1",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 0.75,
+   "region": "img",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true
+  }
+ },
+ "full_vgall_bidir_g075": {
+  "keep_only": [
+   {
+    "region": "all",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    },
+    {
+     "rows": "instr",
+     "cols": "img"
+    }
+   ],
+   "gamma": 0.75,
+   "region": "all",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true
+  }
+ },
+ "kow_vg_top10_g3": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 3.0,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 0.1
+   }
+  }
+ },
+ "kow_vg_top10_g6": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 6.0,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 0.1
+   }
+  }
+ },
+ "kow_vg_top25_g2": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 2.0,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 0.25
+   }
+  }
+ },
+ "kow_vg_top100_g075": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 0.75,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 1.0
+   }
+  }
+ },
+ "kow_vg_top25_g4": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 4.0,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 0.25
+   }
+  }
+ },
+ "kow_vg_top25_g6": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 6.0,
+   "region": "cam2",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 0.25
+   }
+  }
+ },
+ "koimg_vgimg_top25_g2": {
+  "keep_only": [
+   {
+    "region": "cam1",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 2.0,
+   "region": "img",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 0.25
+   }
+  }
+ },
+ "kowimg817_vgimg_top25_g2": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "cam1",
+    "layers": [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 2.0,
+   "region": "img",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 0.25
+   }
+  }
+ },
+ "koimg_vgimg_top25_g4": {
+  "keep_only": [
+   {
+    "region": "cam1",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 4.0,
+   "region": "img",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 0.25
+   }
+  }
+ },
+ "kowimg817_vgimg_top25_g4": {
+  "keep_only": [
+   {
+    "region": "cam2",
+    "layers": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   },
+   {
+    "region": "cam1",
+    "layers": [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17
+    ]
+   }
+  ],
+  "vguide": {
+   "prefix": [
+    {
+     "rows": "img",
+     "cols": "instr"
+    }
+   ],
+   "gamma": 4.0,
+   "region": "img",
+   "layers": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+   ],
+   "norm": true,
+   "sel": {
+    "frac": 0.25
+   }
   }
  }
 }
