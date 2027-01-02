@@ -1,0 +1,207 @@
+{
+ "block": "PS-O",
+ "title": "LIBERO-PRO Semantic Object",
+ "benchmark": {
+  "name": "LIBERO-PRO",
+  "code": {
+   "address": "github.com/Zxy-MLlab/LIBERO-PRO",
+   "revision": "eafdb809426b13153aa1e4c42d6601844217dfec",
+   "licence": "MIT"
+  },
+  "files": {
+   "address": "huggingface.co/datasets/zhouxueyang/LIBERO-Pro",
+   "revision": "c86fc3b8293185a6f373677018ff3e37f8391602",
+   "licence": "CC-BY-4.0"
+  },
+  "suite": "libero_object_lan",
+  "perturbation": "semantic",
+  "instruction_rule": "the axis' bddl :language (PRO's paraphrase)",
+  "bddl_parser": "bddl 1.0.1 (pinned by LIBERO's requirements.txt), github.com/StanfordVL/bddl @ 7fba5f13cc9f3c83dcce9ef4b014903bbcd6e34f"
+ },
+ "base_suite": "libero_object",
+ "environment": "sim-libero-pro",
+ "loader": "libero",
+ "rollout": {
+  "environment_seed": 7,
+  "settle_steps": 10,
+  "stop": "predicate",
+  "max_steps": 280
+ },
+ "seeds": [
+  7
+ ],
+ "start_states": "0-49",
+ "built_by": "scripts/shortcut/kvmask/guide/gen_psg_blocks_extra.py",
+ "tasks": [
+  {
+   "index": 0,
+   "task": "pick_up_the_alphabet_soup_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_alphabet_soup_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_alphabet_soup_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "ca6e7f3dd1c959f661528368a6dba60c5376532d03f06a72cc61407fa1bd5f07",
+   "init_sha256": "54ccf1d892a66747e4e5a8f014173cd396bbcf1782a5a1bee117ddff9a51bb35",
+   "instruction": "grab alphabet soup and put it into basket",
+   "instruction_training": "pick up the alphabet soup and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "alphabet_soup_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 1,
+   "task": "pick_up_the_cream_cheese_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_cream_cheese_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_cream_cheese_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "7fa9b3acf373c074181b45d0f1dfb054234d0d223cbdba6a6696c1309fd32c79",
+   "init_sha256": "e901f0d0e07908a18f4ac66f729bf17f1c23584bdc134a79ea46ae98429a7626",
+   "instruction": "grab cream cheese and put into basket",
+   "instruction_training": "pick up the cream cheese and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "cream_cheese_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 2,
+   "task": "pick_up_the_salad_dressing_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_salad_dressing_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_salad_dressing_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "8c070f2758559ac15bfd745f96a6e04e56a7e1b3bf422f5932c671204f4202b4",
+   "init_sha256": "4552fb5692da9a86401dba14fd7944a580a8fdfe7c610e3deec9f89b9b910db2",
+   "instruction": "grab salad dressing and put into basket",
+   "instruction_training": "pick up the salad dressing and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "salad_dressing_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 3,
+   "task": "pick_up_the_bbq_sauce_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_bbq_sauce_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_bbq_sauce_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "971213ecd7bfd5e5ec701661d3ff17a3c131b12711285cef8a56082926acef48",
+   "init_sha256": "dcc789d0c00cf17ed50fa2bd466926f84fccfa6d138e12779cbcc565a0d2a755",
+   "instruction": "pick up bbq sauce and put it into basket",
+   "instruction_training": "pick up the bbq sauce and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "bbq_sauce_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 4,
+   "task": "pick_up_the_ketchup_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_ketchup_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_ketchup_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "a0f912c578fba436c3aa9e8ba708c6059ac2fb9b2c2ffed4bdaf3f922cfb2468",
+   "init_sha256": "17c977494ca8a27870d58da10b85b6eaa22e63ac25deb56e9e2c2b380026a796",
+   "instruction": "lift ketchup and put it in basket",
+   "instruction_training": "pick up the ketchup and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "ketchup_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 5,
+   "task": "pick_up_the_tomato_sauce_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_tomato_sauce_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_tomato_sauce_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "a7e5418dba233547908a654951e827a83fc9aae829fbe5e5556f0ce91776983f",
+   "init_sha256": "1e3192de955d745a7b88d399896b8ecef11379ee9ac1426e1d87f761e27e9e59",
+   "instruction": "pick tomato sauce and put it in basket",
+   "instruction_training": "pick up the tomato sauce and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "tomato_sauce_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 6,
+   "task": "pick_up_the_butter_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_butter_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_butter_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "b8629184a1176ad939e70d91ce61709e6bdca845a684a15b47791a723d05c1de",
+   "init_sha256": "f7003aedbabdfcbb667052f657a8f651ac89eb3cc5885b6fc8510568f25ac2d4",
+   "instruction": "grab butter and put it into basket",
+   "instruction_training": "pick up the butter and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "butter_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 7,
+   "task": "pick_up_the_milk_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_milk_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_milk_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "35a04ed9d16a637298836a50a74b0a5ec5644a36010b97eff1734dbe1ac445b3",
+   "init_sha256": "5569499fbf02205500985215024f6e55854315fbed95fec4a93918dd075fc634",
+   "instruction": "grab milk and put into basket",
+   "instruction_training": "pick up the milk and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "milk_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 8,
+   "task": "pick_up_the_chocolate_pudding_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_chocolate_pudding_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_chocolate_pudding_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "a37df5384129bdbb55cea9d2d7509d706b5f3d511c4d1b309c4e116c4d5390c6",
+   "init_sha256": "ceeed8e1edfe98dcf21a1b5ffbb3f668cdceb603610e441522f51f0c1fcec7b3",
+   "instruction": "lift chocolate pudding and put it in basket",
+   "instruction_training": "pick up the chocolate pudding and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "chocolate_pudding_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 9,
+   "task": "pick_up_the_orange_juice_and_place_it_in_the_basket",
+   "bddl": "libero_object_lan/pick_up_the_orange_juice_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_lan/pick_up_the_orange_juice_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "399ca71f321900834565bd1aaafb4939a7b30fc5e173056bc2bd62f5517120e4",
+   "init_sha256": "5639ae20d22f97b0a99025ed47f11ab446317037f476e501ca2a42a9f414fac8",
+   "instruction": "pick orange juice and put into basket",
+   "instruction_training": "pick up the orange juice and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "orange_juice_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  }
+ ]
+}

@@ -1,0 +1,207 @@
+{
+ "block": "PS-S",
+ "title": "LIBERO-PRO Semantic Spatial",
+ "benchmark": {
+  "name": "LIBERO-PRO",
+  "code": {
+   "address": "github.com/Zxy-MLlab/LIBERO-PRO",
+   "revision": "eafdb809426b13153aa1e4c42d6601844217dfec",
+   "licence": "MIT"
+  },
+  "files": {
+   "address": "huggingface.co/datasets/zhouxueyang/LIBERO-Pro",
+   "revision": "c86fc3b8293185a6f373677018ff3e37f8391602",
+   "licence": "CC-BY-4.0"
+  },
+  "suite": "libero_spatial_lan",
+  "perturbation": "semantic",
+  "instruction_rule": "the axis' bddl :language (PRO's paraphrase)",
+  "bddl_parser": "bddl 1.0.1 (pinned by LIBERO's requirements.txt), github.com/StanfordVL/bddl @ 7fba5f13cc9f3c83dcce9ef4b014903bbcd6e34f"
+ },
+ "base_suite": "libero_spatial",
+ "environment": "sim-libero-pro",
+ "loader": "libero",
+ "rollout": {
+  "environment_seed": 7,
+  "settle_steps": 10,
+  "stop": "predicate",
+  "max_steps": 220
+ },
+ "seeds": [
+  7
+ ],
+ "start_states": "0-49",
+ "built_by": "scripts/shortcut/kvmask/guide/gen_psg_blocks_extra.py",
+ "tasks": [
+  {
+   "index": 0,
+   "task": "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "45bd633fc5920555eca0f8b58b4e2e8fe2c8d46c968ee4c3f7ed11d9acaeb565",
+   "init_sha256": "9819644a43e5ca5a6cf3b16ca564192810179a2adc4654692643f88701b544ff",
+   "instruction": "lift the black bowl between the plate and ramekin and set it on the plate",
+   "instruction_training": "pick up the black bowl between the plate and the ramekin and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 1,
+   "task": "pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "b2dce057d8b34bb64486e7fd7d820ea2ef7d0bc430c1d6681c9f0382a248157d",
+   "init_sha256": "5436ea813b98c8df33bf7219f46817802a2ccb4148209890cb066b27b806e737",
+   "instruction": "take black bowl next to ramekin and place on plate",
+   "instruction_training": "pick up the black bowl next to the ramekin and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 2,
+   "task": "pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "fbde2bf6ce88a17089a5a971c31918364f95650dd3610a1a74699b07cd6e0d52",
+   "init_sha256": "000afe979e9a025686054d1cf3e07d3175ade12483f3ea42fa683ab8ce2a901e",
+   "instruction": "lift the black bowl from the table center and put it on the plate",
+   "instruction_training": "pick up the black bowl from table center and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 3,
+   "task": "pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "b8523ea138e91fe3ca1628204d2a73ea22349166e7c6f42c916728814fd9c30a",
+   "init_sha256": "88131f82e7fc9033ca7480ab83f511dda725f6d6a2df7b025a58ad462eabb8fb",
+   "instruction": "lift black bowl from cookie box and put it on plate",
+   "instruction_training": "pick up the black bowl on the cookie box and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 4,
+   "task": "pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "b298f53440154d28d6ad6c9bc4931ea5715540dba96e45f2ce96df8e1f7b8cd7",
+   "init_sha256": "51ce54509587c941ed21e61f849032c19452443b2570b5608bb1caccb7567347",
+   "instruction": "take the black bowl from the top drawer and put it on plate",
+   "instruction_training": "pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 5,
+   "task": "pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "0bfbc66b31e7663e9025574be3f88566e3d03a7497d148bc8e9ebed389f9f3bd",
+   "init_sha256": "340af3f4e6a198a03591928b7060ce611630a3094c7d16f362a3d66c7023f60f",
+   "instruction": "grab black bowl on ramekin and set it on plate",
+   "instruction_training": "pick up the black bowl on the ramekin and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 6,
+   "task": "pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "bff0e0903b0bfbcd15a0512f89b543fdb585bdb634f7a5e09849a9f3fc4994b8",
+   "init_sha256": "e75e6a75a09d6f5cbcd4219b497a2c5e677cd744bf78650e91ebee7a73332c1e",
+   "instruction": "grab the black bowl beside the cookie box and set it on plate",
+   "instruction_training": "pick up the black bowl next to the cookie box and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 7,
+   "task": "pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "9679b704f0210895dfed6dacde7e6540c019a781b6b0b95decf5b0c1bc30fa28",
+   "init_sha256": "3a23546ea681fe4d18177f4a04990cdd8de8d9f111833074d90b5900f9bb7179",
+   "instruction": "lift bowl from stove and set on plate",
+   "instruction_training": "pick up the black bowl on the stove and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 8,
+   "task": "pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "7a69bb7415c23aaaddea2dc852bf7b02177eaf7ed84758a36c0988dd082eba21",
+   "init_sha256": "3ac07ec3f084a03ae3c7b1ff789e3e306fc3e34b5a803bac1f1d54095945449e",
+   "instruction": "pick the bowl beside the plate and put it on plate",
+   "instruction_training": "pick up the black bowl next to the plate and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 9,
+   "task": "pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate",
+   "bddl": "libero_spatial_lan/pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate.bddl",
+   "init": "libero_spatial_lan/pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate.pruned_init",
+   "bddl_sha256": "84282e0f02c65e77d255f1f2a252fc2a27ade142dba505e35e731583bfa4914e",
+   "init_sha256": "64895203d5ac4718ba4850f5ae4326733ee1b31d04553200bee577754a84986e",
+   "instruction": "lift bowl from cabinet and put on plate",
+   "instruction_training": "pick up the black bowl on the wooden cabinet and place it on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  }
+ ]
+}

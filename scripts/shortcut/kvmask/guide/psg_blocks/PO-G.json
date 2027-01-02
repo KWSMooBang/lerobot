@@ -1,0 +1,157 @@
+{
+ "block": "PO-G",
+ "title": "LIBERO-PRO Object Goal",
+ "benchmark": {
+  "name": "LIBERO-PRO",
+  "code": {
+   "address": "github.com/Zxy-MLlab/LIBERO-PRO",
+   "revision": "eafdb809426b13153aa1e4c42d6601844217dfec",
+   "licence": "MIT"
+  },
+  "files": {
+   "address": "huggingface.co/datasets/zhouxueyang/LIBERO-Pro",
+   "revision": "c86fc3b8293185a6f373677018ff3e37f8391602",
+   "licence": "CC-BY-4.0"
+  },
+  "suite": "libero_goal_object",
+  "perturbation": "object",
+  "instruction_rule": "the training sentence (PP block's instruction)",
+  "bddl_parser": "bddl 1.0.1 (pinned by LIBERO's requirements.txt), github.com/StanfordVL/bddl @ 7fba5f13cc9f3c83dcce9ef4b014903bbcd6e34f"
+ },
+ "base_suite": "libero_goal",
+ "environment": "sim-libero-pro",
+ "loader": "libero",
+ "rollout": {
+  "environment_seed": 7,
+  "settle_steps": 10,
+  "stop": "predicate",
+  "max_steps": 300
+ },
+ "seeds": [
+  7
+ ],
+ "start_states": "0-49",
+ "built_by": "scripts/shortcut/kvmask/guide/gen_psg_blocks_extra.py",
+ "tasks": [
+  {
+   "index": 0,
+   "task": "open_the_middle_drawer_of_the_cabinet",
+   "bddl": "libero_goal_object/open_the_middle_drawer_of_the_cabinet.bddl",
+   "init": "libero_goal_object/open_the_middle_drawer_of_the_cabinet.pruned_init",
+   "bddl_sha256": "2ba1c3abe63f78095dd0ebce54808e29ec560fa069b2f0924a5c8ea93cf21e35",
+   "init_sha256": "73f94bb57f8625939e3459f575a46fc84b7babe8cc638b4b281a8ef4d789c11d",
+   "instruction": "open the middle drawer of the cabinet",
+   "instruction_training": "open the middle drawer of the cabinet",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 1,
+   "task": "put_the_bowl_on_the_stove",
+   "bddl": "libero_goal_object/put_the_bowl_on_the_stove.bddl",
+   "init": "libero_goal_object/put_the_bowl_on_the_stove.pruned_init",
+   "bddl_sha256": "c243a0de8e72c5e17a4b87528468504d828af1504d4e828d5f2ee437b5153b60",
+   "init_sha256": "907642a69eff5454ff1ccc9d20c4c6ff9c2963634545ae36c9598eea0bc25f5f",
+   "instruction": "put the bowl on the stove",
+   "instruction_training": "put the bowl on the stove",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 2,
+   "task": "put_the_wine_bottle_on_top_of_the_cabinet",
+   "bddl": "libero_goal_object/put_the_wine_bottle_on_top_of_the_cabinet.bddl",
+   "init": "libero_goal_object/put_the_wine_bottle_on_top_of_the_cabinet.pruned_init",
+   "bddl_sha256": "7c9084631f87470e5ad42bba7b1d8bdb6a7972aac9b0dafb85bf9895b81bf51e",
+   "init_sha256": "b889e9e584bc91c8b8652355e9abdb4df36c9c6ae8c4b2683b7942ab5616f2d8",
+   "instruction": "put the wine bottle on top of the cabinet",
+   "instruction_training": "put the wine bottle on top of the cabinet",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 3,
+   "task": "open_the_top_drawer_and_put_the_bowl_inside",
+   "bddl": "libero_goal_object/open_the_top_drawer_and_put_the_bowl_inside.bddl",
+   "init": "libero_goal_object/open_the_top_drawer_and_put_the_bowl_inside.pruned_init",
+   "bddl_sha256": "7a95a6d6ab0ec39424f03a1743979e143f43ce251993bc8cccf68ec4bccf4324",
+   "init_sha256": "8febc8d40dec9bd26cb072370cd16ea41ef66a6b8125aaafc335cc2ff8007192",
+   "instruction": "open the top drawer and put the bowl inside",
+   "instruction_training": "open the top drawer and put the bowl inside",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 4,
+   "task": "put_the_bowl_on_top_of_the_cabinet",
+   "bddl": "libero_goal_object/put_the_bowl_on_top_of_the_cabinet.bddl",
+   "init": "libero_goal_object/put_the_bowl_on_top_of_the_cabinet.pruned_init",
+   "bddl_sha256": "0697f80cec01abdf5695f146f3e40cd576415d014f49632cfb5339056e9e4a53",
+   "init_sha256": "3b2934662f1cce7aa84b1a94689d58029a3613f9ee9b3f302c17ec486aeafe1e",
+   "instruction": "put the bowl on top of the cabinet",
+   "instruction_training": "put the bowl on top of the cabinet",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 5,
+   "task": "push_the_plate_to_the_front_of_the_stove",
+   "bddl": "libero_goal_object/push_the_plate_to_the_front_of_the_stove.bddl",
+   "init": "libero_goal_object/push_the_plate_to_the_front_of_the_stove.pruned_init",
+   "bddl_sha256": "05a04afe0e756395b4968ee3eec0a9715ec240959086eb8c874aeb62db227ec0",
+   "init_sha256": "b15f1d48659f7ecf74ddc6be499a9238f10e5a93e33664adcae215ba028a573f",
+   "instruction": "push the plate to the front of the stove",
+   "instruction_training": "push the plate to the front of the stove",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 6,
+   "task": "put_the_cream_cheese_in_the_bowl",
+   "bddl": "libero_goal_object/put_the_cream_cheese_in_the_bowl.bddl",
+   "init": "libero_goal_object/put_the_cream_cheese_in_the_bowl.pruned_init",
+   "bddl_sha256": "f7fb5c20c12bdce1fa989a2c863daa7732180d714bdb78453f2074629ae43688",
+   "init_sha256": "2bf294b1ebb56766c440441139c49292bede8587793cadcb93f6a418cd3d7c10",
+   "instruction": "put the cream cheese in the bowl",
+   "instruction_training": "put the cream cheese in the bowl",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 7,
+   "task": "turn_on_the_stove",
+   "bddl": "libero_goal_object/turn_on_the_stove.bddl",
+   "init": "libero_goal_object/turn_on_the_stove.pruned_init",
+   "bddl_sha256": "9766aeef78848b2e41711b253b3cf1602a4c11ca8d37f7aa047a40a6d6f2ff3e",
+   "init_sha256": "6d95f205b6492b3f69453d5117559f95f6f32c195f92192ef1040fc3de1966d5",
+   "instruction": "turn on the stove",
+   "instruction_training": "turn on the stove",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 8,
+   "task": "put_the_bowl_on_the_plate",
+   "bddl": "libero_goal_object/put_the_bowl_on_the_plate.bddl",
+   "init": "libero_goal_object/put_the_bowl_on_the_plate.pruned_init",
+   "bddl_sha256": "69af3a8a44a5e2848894a13db9ecc0fb8b87ac8149fc6c18e1e0623bb7d8a5ce",
+   "init_sha256": "91bd3f2bfe19865bc532e62073231b3fe0e5ad7a268d3b72fc87f273c2216e93",
+   "instruction": "put the bowl on the plate",
+   "instruction_training": "put the bowl on the plate",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 9,
+   "task": "put_the_wine_bottle_on_the_rack",
+   "bddl": "libero_goal_object/put_the_wine_bottle_on_the_rack.bddl",
+   "init": "libero_goal_object/put_the_wine_bottle_on_the_rack.pruned_init",
+   "bddl_sha256": "4cf8e44712a7a269200114ef61176e4b8a1b21d1531b09abaf2478f0b8fe0769",
+   "init_sha256": "45f7e4e88cef72525904bb8f8ac57fa4fa51d277f2a7b9718beee0f6b657e9f0",
+   "instruction": "put the wine bottle on the rack",
+   "instruction_training": "put the wine bottle on the rack",
+   "reach": null,
+   "reach_source": null
+  }
+ ]
+}

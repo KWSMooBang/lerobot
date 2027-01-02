@@ -33,7 +33,10 @@ from . import catalog
 from .adapter import LiberoProAdapter, _parse_range, _video_cap
 
 BLOCKS_DIR = Path(__file__).resolve().parents[2] / "kvmask" / "guide" / "psg_blocks"
-PRO_BLOCKS = ("L-S", "L-O", "L-G", "L-L", "PP-S", "PP-O", "PP-G", "PT-S", "PT-O", "PT-G", "OS-G")
+PRO_BLOCKS = ("L-S", "L-O", "L-G", "L-L", "PP-S", "PP-O", "PP-G", "PT-S", "PT-O", "PT-G", "OS-G",
+              # PRO axes PSG does not report (gen_psg_blocks_extra.py): object / semantic / environment
+              "PO-S", "PO-O", "PO-G", "PS-S", "PS-O", "PS-G", "PE-S", "PE-O", "PE-G")
+PLUS_BLOCKS = ("PL", "PX-CAM", "PX-ROB", "PX-LAN", "PX-LIT", "PX-TEX", "PX-NOI")  # Plus: layout + the other 6
 _sha: dict[str, str] = {}
 
 
@@ -51,8 +54,11 @@ def sha256(path: Path) -> str:
 def block_entry(root: Path, block: dict[str, Any], task: dict[str, Any], check: bool = True) -> dict[str, Any]:
     """A libero_pro worker entry for one block task (files from the LIBERO-PRO root, sha256-checked)."""
     bddl, init = root / "bddl_files" / task["bddl"], root / "init_files" / task["init"]
+    # LIBERO-Plus camera / robot / noise / language variants: the env gets the registered name (ControlEnv strips the
+    # _view_..._initstate_..[_noise_..] suffix itself); `bddl_file` is the file it then reads (checked here)
+    real = root / "bddl_files" / task.get("bddl_file", task["bddl"])
     if check:
-        for p, want in ((bddl, task.get("bddl_sha256")), (init, task.get("init_sha256"))):
+        for p, want in ((real, task.get("bddl_sha256")), (init, task.get("init_sha256"))):
             if not p.exists():
                 raise FileNotFoundError(f"{block['block']} task {task['index']}: {p} missing")
             if want and sha256(p) != want:
@@ -72,11 +78,12 @@ def block_entry(root: Path, block: dict[str, Any], task: dict[str, Any], check: 
         "instruction_original": task["instruction"],
         "pro_instruction_original": task["instruction"],
         "instruction_given": task["instruction"],
-        "instruction_bddl": catalog.bddl_language(bddl) if bddl.exists() else None,
+        "instruction_bddl": catalog.bddl_language(real) if real.exists() else None,
         "dual": False,  # the block's own goal, early stop at it (PSG: stop = predicate)
         "goal_changed": False,
         "block": block["block"],
-        "dimension": {"PP": "position", "PT": "task", "OS": "position", "CF": "language"}.get(block["block"].split("-")[0], "none"),
+        "dimension": block.get("dimension") or {"PP": "position", "PT": "task", "OS": "position", "CF": "language",
+                      "PO": "object", "PS": "language", "PE": "environment"}.get(block["block"].split("-")[0], "none"),
         "reach_rule": reach.get("rule"),
         "reach_target": reach.get("target"),
         **({"predicate": task["predicate"], "training_condition": task.get("training_condition")}
@@ -249,7 +256,7 @@ class PsgBlockPlusAdapter(PsgBlockAdapter):
     Battery job: {benchmark: psg_block_plus, suite: PL, perturbation: psg[, tasks: 0-99]}"""
 
     name = "psg_block_plus"
-    suites = ("PL",)
+    suites = PLUS_BLOCKS
 
     def root(self) -> Path:
         return PLUS_ROOT / "LIBERO-plus" / "libero" / "libero"
@@ -274,11 +281,14 @@ class PsgBlockPlusAdapter(PsgBlockAdapter):
     def catalog(self, suite: str | None = None) -> list[dict[str, Any]]:
         from bench.core.catalog import entry
 
-        blk = load_block("PL")
-        e = entry(self.name, "PL", "perturbation", "psg", description=blk.get("title", "PL"),
-                  count=len(blk["tasks"]), tasks=list(range(len(blk["tasks"]))))  # fmt: skip
-        e["missing"] = [] if self.root().exists() and self.python().exists() else [f"{self.name} install"]
-        return [e]  # type: ignore[list-item]
+        out = []
+        for b in [suite] if suite else list(self.suites):
+            blk = load_block(b)
+            e = entry(self.name, b, "perturbation", "psg", description=blk.get("title", b),
+                      count=len(blk["tasks"]), tasks=list(range(len(blk["tasks"]))))  # fmt: skip
+            e["missing"] = [] if self.root().exists() and self.python().exists() else [f"{self.name} install"]
+            out.append(e)
+        return out  # type: ignore[return-value]
 
     def _job(self, job: dict[str, Any], ctx: Context) -> dict[str, Any]:
         blk = load_block(job["suite"])
@@ -294,9 +304,10 @@ class PsgBlockPlusAdapter(PsgBlockAdapter):
             t = by_idx[u["task_id"]]
             u["max_steps"] = int(forced or t["max_steps"])
             u["suite"] = u["entry"]["suite"] = t["base_suite"]
-            u["entry"]["dimension"] = "layout"
+            u["entry"]["dimension"] = p.info["job"]["block"].get("dimension", "layout")
             u["entry"]["family"] = t.get("family")
             u["entry"]["moves_target"] = t.get("moves_target")
+            u["entry"]["detail"], u["entry"]["difficulty_level"] = t.get("detail"), t.get("difficulty_level")
             u["est_steps"] = u["n_pending"] * (0.8 * u["max_steps"] + 10)
         p.est_steps = sum(u["est_steps"] for u in p.units)
         return p

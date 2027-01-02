@@ -83,7 +83,7 @@ def neutral_prompt(instruction: str) -> str:
     next to the plate and place it on the plate" → "pick up the black bowl and place it on the plate"); positional
     modifiers of nouns are dropped. Instructions with nothing to neutralize come back unchanged."""
     text = " ".join(re.findall(r"[a-z]+", instruction.lower().replace("_", " ")))
-    m = re.match(rf"^(pick up|grab|take) the (.+?) {LOCATE} .* and (place|put) it (.+)$", text)
+    m = re.match(rf"^(pick up|pick|grab|take) the (.+?) (?:not )?{LOCATE} .* and (place|put) it (.+)$", text)
     if m and len(m.group(2).split()) <= 3 and not set(m.group(2).split()) & STOP:
         return " ".join(_strip_pos_mods(f"{m.group(1)} the {m.group(2)} and {m.group(3)} it {m.group(4)}".split()))
     words = _strip_pos_mods(text.split())

@@ -1,0 +1,11 @@
+description: LIBERO-Plus categories besides Objects Layout (gen_psg_blocks_extra.py) - Camera, Robot init, Language, Light, Background texture, Sensor noise (no motion blur); every registered variant of the 40 tasks, start state 0, seed 7, per-task step limit of the base suite, stop = bddl goal; LIBERO-Plus 4976dc3 install run by the LIBERO-PRO venv (plus_worker.py)
+defaults:
+  seed: 7
+  video: first:1
+jobs:
+  - {benchmark: psg_block_plus, suite: PX-CAM, perturbation: psg}
+  - {benchmark: psg_block_plus, suite: PX-ROB, perturbation: psg}
+  - {benchmark: psg_block_plus, suite: PX-LAN, perturbation: psg}
+  - {benchmark: psg_block_plus, suite: PX-LIT, perturbation: psg}
+  - {benchmark: psg_block_plus, suite: PX-TEX, perturbation: psg}
+  - {benchmark: psg_block_plus, suite: PX-NOI, perturbation: psg}
