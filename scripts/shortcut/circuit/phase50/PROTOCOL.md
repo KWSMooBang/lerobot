@@ -188,3 +188,33 @@ is read at:
 - Auxiliary, added after the summary was seen: `stage1_boot.py`, episode bootstrap of the position per group and of
   its help − hurt gap (unit = (block, task, start), same draws for every condition, seed 112). Descriptive.
 - Results: README "Stage 1".
+
+# Stage 1b: head-level offline analysis (after the rollouts)
+
+- VLA-paper asked for an optional offline head-level and difference-SVD analysis on the stage 0 frames. This
+  session's user (2027-01-03 00:0x): "SVD는 빼고 head만", frames "query 1개 건너 (Recommended)" (stride 2, 2,701).
+- Conditions (`phase50_score.py score --heads --stride 2 --tag heads`, fast path): for l ∈ {0, 12, 13, 14} and query
+  head h ∈ 0..7 (one KV head):
+  - `hs_L<l>h<h>`: cam1 read at layer l by head h only. Sufficiency, read against add_L<l> (all heads).
+  - `hn_L<l>h<h>`: cam1 read everywhere except head h at layer l. Necessity, read against minus1_L<l> (layer l
+    off for all heads).
+  - References ko_wall, ko_img, add_L<l>, minus1_L<l>. 74 conditions.
+- Per-head masking as guide_hooks' head_mask. Check every batch: one hs condition (layer / head cycling) vs
+  guide_hooks {keep_only, head_mask}. 16-frame smoke: max |Δa| 0.0012–0.0026, r fast vs guide within 0.006.
+- Report per group × phase:
+  - median r;
+  - the head share hs / add_L<l> and (1 − hn) / (1 − minus1_L<l>), from pooled r as well;
+  - the top heads per layer.
+  Descriptive, as in the text analysis (L16h3).
+- 00:10 full run started on GPU 1.
+- 01:16 full run done (171 batches, 4,048 s; frames.csv 199,874 rows, check.csv 2,701). Check: max |Δa| median
+  0.0016, 99th percentile 0.0041, 14 frames > 0.01 (max 0.67, frames where a tiny numeric difference changes the
+  sampled chunk); r fast vs guide correlation 0.999, mean |Δr| 0.003.
+- Tables (`phase50_heads.py` → score_heads/heads.md): L12 = h3 (sufficiency / necessity share 0.95 / 0.86; help
+  0.94 / 0.87, hurt 0.96 / 0.83); L14 = h0 0.37 / 0.42, h1 0.31 / 0.26, h3 0.24 / 0.30, h5 0.17 / 0.17; L0 spread
+  (h7 0.61 / 0.68, h0 0.46 / 0.31, then h5, h4, h2); L13 too small (add pooled 0.02) to read.
+- Auxiliary, added after the tables were seen: `phase50_heads.py --boot` (episode bootstrap of each head's share and
+  of the help − hurt gap, as phase50_boot.py; score_heads/heads_boot.csv). L12 h3 gap −0.02 [−0.13, 0.05]; the only
+  L12 gap that excludes 0 is h1 (hurt 0.15 [0.06, 0.29] vs help 0.01); L14 gaps all include 0 over all frames.
+- Result: the heads that carry cam1's effect are the same in help and hurt; the stage 0 L12 tilt is h3 moving help
+  frames more (h3 alone pooled 0.33 vs 0.14). Written to the outputs README "Stage 1b".

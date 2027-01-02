@@ -22,6 +22,13 @@ Optional (4), `score --extra name,... --tag extra` (fast path only, fast ko_wall
   mB_<cond>   <cond>'s reads; at every layer where cam1 is read, guide_hooks' mass_swap "B" bias: cam1 + cam2
               together get the mass the wrist alone would get at that layer, each keeping its own distribution.
               Check: mB_ko_img vs guide_hooks {ko_img, "mass_swap": "B"} every batch (check.csv).
+Head level, `score --heads --stride 2 --tag heads` (fast path only; user's choice 2027-01-03), for l in HEAD_LAYERS and
+each expert query head h (8; one KV head):
+  hs_L<l>h<h>  cam1 read at layer l by head h only (cam2 every layer, no text)        vs add_L<l> (all heads)
+  hn_L<l>h<h>  cam1 read at every layer, except head h at layer l                     vs minus1_L<l> (all heads)
+  references add_L<l>, minus1_L<l> (cam1 at every layer but l), ko_wall, ko_img.
+  Per-head masking = guide_hooks' head_mask (the region's columns set to OPENPI_ATTENTION_MASK_VALUE on the other
+  heads). Check every batch: one hs condition (layer / head cycling) vs guide_hooks {keep_only, head_mask}.
 
 Usage (VLA-eval's venv python):
   CUDA_VISIBLE_DEVICES=1 /workspace/VLA-eval/.venv/bin/python phase50_score.py score [--stride 1 --bs 16 --limit 0]
@@ -48,6 +55,7 @@ HELP = {("CF-S", 12), ("L-L", 9), ("L-L", 8), ("PP-G", 9), ("PT-G", 2), ("PT-G",
 HURT = {("PP-O", 0), ("PP-O", 7), ("CF-O", 8), ("CF-O", 6), ("PP-O", 8)}
 WEAK = {("PT-G", 2), ("PT-G", 7), ("PP-G", 8), ("PP-O", 8)}
 ALL = list(range(18))
+HEAD_LAYERS = [0, 12, 13, 14]
 CAM2 = {"region": "cam2", "layers": ALL}
 
 
@@ -158,7 +166,17 @@ def score(a: argparse.Namespace) -> None:
     model = pol.model
     expert = model.paligemma_with_expert.gemma_expert.model.layers
     FAST = {"ko_wall": cfg["ko_wall"], "ko_img": cfg["ko_img"]}
-    if a.extra:
+    NH = expert[0].self_attn.config.num_attention_heads
+    if a.heads:
+        for Lh in HEAD_LAYERS:
+            FAST[f"add_L{Lh}"] = C[f"add_L{Lh}"]
+            FAST[f"minus1_L{Lh}"] = {"keep_only": [CAM2, {"region": "cam1", "layers": [L for L in ALL if L != Lh]}]}
+        for Lh in HEAD_LAYERS:
+            for hh in range(NH):
+                FAST[f"hs_L{Lh}h{hh}"] = {"keep_only": C[f"add_L{Lh}"]["keep_only"],
+                                          "head_off": {Lh: [x for x in range(NH) if x != hh]}}
+                FAST[f"hn_L{Lh}h{hh}"] = {"keep_only": cfg["ko_img"]["keep_only"], "head_off": {Lh: [hh]}}
+    elif a.extra:
         for n in a.extra.split(","):
             kind, base = n.split("_", 1)
             assert kind in ("frz", "mB") and base in C and "keep_only" in C[base], n
@@ -166,9 +184,9 @@ def score(a: argparse.Namespace) -> None:
     else:
         FAST.update({k: v for k, v in C.items() if k.startswith(("add_L", "minus_W"))})
     for v in FAST.values():
-        assert set(v) <= {"keep_only", "frz", "mB"}, v
+        assert set(v) <= {"keep_only", "frz", "mB", "head_off"}, v
     need_f0 = any(v.get("frz") for v in FAST.values())
-    fst: dict = {"cols": None, "mb": None, "reg": None, "cache": None}
+    fst: dict = {"cols": None, "mb": None, "reg": None, "cache": None, "hc": {}}
     fstats: dict = defaultdict(float)
 
     def fhook(Ly: int):
@@ -178,6 +196,11 @@ def score(a: argparse.Namespace) -> None:
             P = cols.shape[-1]
             neg = torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE, dtype=am.dtype, device=am.device)
             am[..., :P] = torch.where(cols[:, None, None, :], neg, am[..., :P])
+            hc = fst["hc"].get(Ly)  # (R, H, P): cam1 columns masked per head on rows with a head_off at this layer
+            if hc is not None:
+                am = am.expand(am.shape[0], hc.shape[1], *am.shape[2:]).clone()
+                am[..., :P] = torch.where(hc[:, :, None, :], neg, am[..., :P])
+                fstats["head_off_rows"] += float(hc.any(-1).any(-1).sum())
             mb = fst["mb"][Ly]  # (R,) rows of mB_* conditions that read cam1 at this layer
             if bool(mb.any()):  # guide_hooks mass_swap_mask "B", on those rows only
                 hs = args[0] if args else kwargs["hidden_states"]
@@ -252,7 +275,13 @@ def score(a: argparse.Namespace) -> None:
                             cache.layers[Ly].values[ci * B:(ci + 1) * B, :, :N_IMG_TOK] = fv
                         fstats["frz_rows"] += B
                 ppk = ppm.repeat(K, 1)
-                fst.update(cols=cols, mb=mb, cache=cache, reg={r: m_.repeat(K, 1) for r, m_ in reg.items()})
+                hc = {}
+                for ci, n in enumerate(nm):
+                    for Ly, hs_off in FAST[n].get("head_off", {}).items():
+                        if Ly not in hc:
+                            hc[Ly] = torch.zeros(K * B, NH, P, dtype=torch.bool, device=pad.device)
+                        hc[Ly][ci * B:(ci + 1) * B, hs_off] = reg["cam1"][:, None, :]
+                fst.update(cols=cols, mb=mb, cache=cache, reg={r: m_.repeat(K, 1) for r, m_ in reg.items()}, hc=hc)
                 o = mp.euler_integrate(
                     lambda x, t: model.denoise_step(prefix_pad_masks=ppk, past_key_values=cache, x_t=x, timestep=t),
                     noise.repeat(K, 1, 1), model.config.num_inference_steps,
@@ -260,7 +289,7 @@ def score(a: argparse.Namespace) -> None:
                 outs.append(o)
                 del cache
         finally:
-            fst.update(cols=None, mb=None, cache=None, reg=None)
+            fst.update(cols=None, mb=None, cache=None, reg=None, hc={})
             for h in hs:
                 h.remove()
         return torch.cat(outs)  # (len(FAST) · B, chunk, max_action_dim), condition-major
@@ -323,7 +352,7 @@ def score(a: argparse.Namespace) -> None:
     for ni, ci in enumerate(mine):
         rs = chunks[ci]
         b, nz = batch(rs), noise_for(rs)
-        if a.extra:
+        if a.extra or a.heads:
             F = run_fast(batch(rs, f0=True) if need_f0 else b, nz)
             w, i_ = F["ko_wall"], F["ko_img"]
             df = (i_ - w)[..., :7].flatten(1)
@@ -333,6 +362,17 @@ def score(a: argparse.Namespace) -> None:
                 for j, r in enumerate(rs):
                     rows.append({**{k: r[k] for k in keys}, "cond": nm, "ref": "fast", "dot": float(dot[j]),
                                  "den": float(den[j]), "r": float(dot[j] / den[j]) if den[j] > 0 else float("nan")})
+            if a.heads:  # one hs condition per batch vs guide_hooks' own head_mask
+                Lh, hh = HEAD_LAYERS[ci % len(HEAD_LAYERS)], (ci // len(HEAD_LAYERS)) % NH
+                gm = run({"keep_only": C[f"add_L{Lh}"]["keep_only"],
+                          "head_mask": [{"layers": [Lh], "region": "cam1", "heads": [hh]}]}, b, nz)[0]
+                fm = F[f"hs_L{Lh}h{hh}"]
+                gdf = (i_ - w)[..., :7].flatten(1)
+                for j, r in enumerate(rs):
+                    chk.append({**{k: r[k] for k in keys}, "check": f"hs_L{Lh}h{hh}",
+                                "maxabs": float((fm[j] - gm[j]).abs().max()),
+                                "r_fast": float(((fm[j] - w[j])[..., :7].flatten() * gdf[j]).sum() / (gdf[j] * gdf[j]).sum()),
+                                "r_guide": float(((gm[j] - w[j])[..., :7].flatten() * gdf[j]).sum() / (gdf[j] * gdf[j]).sum())})
             if "mB_ko_img" in F:  # the fast mass-swap vs guide_hooks' own
                 gm = run({"keep_only": cfg["ko_img"]["keep_only"], "mass_swap": "B"}, b, nz)[0]
                 for j, r in enumerate(rs):
@@ -453,6 +493,7 @@ def main() -> None:
     ap.add_argument("--kchunk", type=int, default=10, help="fast conditions per expanded denoising pass")
     ap.add_argument("--extra", default="", help="optional (4): frz_<cond>,mB_<cond>,... (fast path only)")
     ap.add_argument("--tag", default="", help="output to score_<tag>/ instead of score/")
+    ap.add_argument("--heads", action="store_true", help="head-level conditions (HEAD_LAYERS × query heads)")
     ap.add_argument("--part", type=int, default=0)
     ap.add_argument("--nparts", type=int, default=1)
     a = ap.parse_args()
