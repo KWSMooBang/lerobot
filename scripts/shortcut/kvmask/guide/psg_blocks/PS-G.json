@@ -1,0 +1,197 @@
+{
+ "block": "PS-G",
+ "title": "LIBERO-PRO Semantic Goal",
+ "benchmark": {
+  "name": "LIBERO-PRO",
+  "code": {
+   "address": "github.com/Zxy-MLlab/LIBERO-PRO",
+   "revision": "eafdb809426b13153aa1e4c42d6601844217dfec",
+   "licence": "MIT"
+  },
+  "files": {
+   "address": "huggingface.co/datasets/zhouxueyang/LIBERO-Pro",
+   "revision": "c86fc3b8293185a6f373677018ff3e37f8391602",
+   "licence": "CC-BY-4.0"
+  },
+  "suite": "libero_goal_lan",
+  "perturbation": "semantic",
+  "instruction_rule": "the axis' bddl :language (PRO's paraphrase)",
+  "bddl_parser": "bddl 1.0.1 (pinned by LIBERO's requirements.txt), github.com/StanfordVL/bddl @ 7fba5f13cc9f3c83dcce9ef4b014903bbcd6e34f"
+ },
+ "base_suite": "libero_goal",
+ "environment": "sim-libero-pro",
+ "loader": "libero",
+ "rollout": {
+  "environment_seed": 7,
+  "settle_steps": 10,
+  "stop": "predicate",
+  "max_steps": 300
+ },
+ "seeds": [
+  7
+ ],
+ "start_states": "0-49",
+ "built_by": "scripts/shortcut/kvmask/guide/gen_psg_blocks_extra.py",
+ "tasks": [
+  {
+   "index": 0,
+   "task": "open_the_middle_drawer_of_the_cabinet",
+   "bddl": "libero_goal_lan/open_the_middle_drawer_of_the_cabinet.bddl",
+   "init": "libero_goal_lan/open_the_middle_drawer_of_the_cabinet.pruned_init",
+   "bddl_sha256": "a24c086a5383d3fe5848e554eb6403ae8fa42bb7f06ec0343f10d09936540ee9",
+   "init_sha256": "413023f1ba4964790c862b3fd21f9fa69e9f0a8e13033d03b34ba2166d1464b9",
+   "instruction": "open the cabinet\u2019s middle drawer",
+   "instruction_training": "open the middle drawer of the cabinet",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 1,
+   "task": "put_the_bowl_on_the_stove",
+   "bddl": "libero_goal_lan/put_the_bowl_on_the_stove.bddl",
+   "init": "libero_goal_lan/put_the_bowl_on_the_stove.pruned_init",
+   "bddl_sha256": "60dea6504482a6b7a154e856ebdee0022991adb1ed71190a21f70602d23af77d",
+   "init_sha256": "20167bbc273555581eba01a95f5720777510d73eaab68e5d3e7cc1911fc2da46",
+   "instruction": "place the bowl on the stove",
+   "instruction_training": "put the bowl on the stove",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 2,
+   "task": "put_the_wine_bottle_on_top_of_the_cabinet",
+   "bddl": "libero_goal_lan/put_the_wine_bottle_on_top_of_the_cabinet.bddl",
+   "init": "libero_goal_lan/put_the_wine_bottle_on_top_of_the_cabinet.pruned_init",
+   "bddl_sha256": "4d569bc740a84fb400505ff3f3eb1a6245be651b4f6ab98a77cc2890b7ecbd80",
+   "init_sha256": "4abb28cbb338d7a6d1078b8cdff41d47827c423004f158d924fb3d6d14e259ad",
+   "instruction": "place the wine bottle on top of the cabinet",
+   "instruction_training": "put the wine bottle on top of the cabinet",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "wine_bottle_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 3,
+   "task": "open_the_top_drawer_and_put_the_bowl_inside",
+   "bddl": "libero_goal_lan/open_the_top_drawer_and_put_the_bowl_inside.bddl",
+   "init": "libero_goal_lan/open_the_top_drawer_and_put_the_bowl_inside.pruned_init",
+   "bddl_sha256": "286f4ba641cbd653e3913b2b373cd9c86145b0ea7acb2853ca9ba43a32e70c3e",
+   "init_sha256": "13028ed7059204fc88cac2714e5572e9d35377b8641a4dc58529d8b8ee8f0f3b",
+   "instruction": "slide open the top drawer and place the bowl in it",
+   "instruction_training": "open the top drawer and put the bowl inside",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 4,
+   "task": "put_the_bowl_on_top_of_the_cabinet",
+   "bddl": "libero_goal_lan/put_the_bowl_on_top_of_the_cabinet.bddl",
+   "init": "libero_goal_lan/put_the_bowl_on_top_of_the_cabinet.pruned_init",
+   "bddl_sha256": "cff3b8fa5dfb5878a763990174f4ec2070f262888a5a005deee85afb690b76d4",
+   "init_sha256": "608cfcd5b33806d84606de0dde339a8150559ab5e8eeec54c2ea123c508b66b6",
+   "instruction": "place the bowl on top of the cabinet",
+   "instruction_training": "put the bowl on top of the cabinet",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 5,
+   "task": "push_the_plate_to_the_front_of_the_stove",
+   "bddl": "libero_goal_lan/push_the_plate_to_the_front_of_the_stove.bddl",
+   "init": "libero_goal_lan/push_the_plate_to_the_front_of_the_stove.pruned_init",
+   "bddl_sha256": "beb82ca05a86dbc43b54ee57f26d743338620db186c15b7964dd8838853e17b5",
+   "init_sha256": "500099b3a3ffffefc3a8403058e355765650846205b54853149b5c529c26ab86",
+   "instruction": "move the plate to the stove\u2019s front",
+   "instruction_training": "push the plate to the front of the stove",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "plate_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 6,
+   "task": "put_the_cream_cheese_in_the_bowl",
+   "bddl": "libero_goal_lan/put_the_cream_cheese_in_the_bowl.bddl",
+   "init": "libero_goal_lan/put_the_cream_cheese_in_the_bowl.pruned_init",
+   "bddl_sha256": "b526fd1fafde359951f7666dfb6a820b0ef7b716d37f955845879df2d5fd3ffd",
+   "init_sha256": "d561471ddc497c07fa11739362d59c555211a347c47b81bb3fe4b134ce8eefff",
+   "instruction": "place the cream cheese inside the bowl",
+   "instruction_training": "put the cream cheese in the bowl",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "cream_cheese_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 7,
+   "task": "turn_on_the_stove",
+   "bddl": "libero_goal_lan/turn_on_the_stove.bddl",
+   "init": "libero_goal_lan/turn_on_the_stove.pruned_init",
+   "bddl_sha256": "d514fafbed07a3f1495ef9295ce443c6c6bbcbf44331b338b1116f5756dc3da4",
+   "init_sha256": "de9c59adde9fbb2c2a659ce9a183d4cb45b3a87098d4a98b232f1a4d994f33e2",
+   "instruction": "switch on the stove",
+   "instruction_training": "turn on the stove",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "flat_stove_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 8,
+   "task": "put_the_bowl_on_the_plate",
+   "bddl": "libero_goal_lan/put_the_bowl_on_the_plate.bddl",
+   "init": "libero_goal_lan/put_the_bowl_on_the_plate.pruned_init",
+   "bddl_sha256": "5332954d79483309828e79a03dd7386b50138c89414a54688fc464c60b22bd9c",
+   "init_sha256": "b3b25d4cbe48a3218f0028ab8b39a3af5b7a857acb26c676af23d133799a762a",
+   "instruction": "place the bowl on top of the plate",
+   "instruction_training": "put the bowl on the plate",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "akita_black_bowl_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  },
+  {
+   "index": 9,
+   "task": "put_the_wine_bottle_on_the_rack",
+   "bddl": "libero_goal_lan/put_the_wine_bottle_on_the_rack.bddl",
+   "init": "libero_goal_lan/put_the_wine_bottle_on_the_rack.pruned_init",
+   "bddl_sha256": "d56154c34200ce0d1bcbabe1712288f945b4b0aa995be6cec7b2f3d47a457782",
+   "init_sha256": "0fd5d612f5ed27fc1c331cdcc9b37159acbf6de1cf4fb78ef030c51bb529cd5d",
+   "instruction": "place the wine bottle on the rack",
+   "instruction_training": "put the wine bottle on the rack",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "wine_bottle_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  }
+ ]
+}

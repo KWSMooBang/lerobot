@@ -1,0 +1,162 @@
+{
+ "block": "PO-O",
+ "title": "LIBERO-PRO Object Object",
+ "benchmark": {
+  "name": "LIBERO-PRO",
+  "code": {
+   "address": "github.com/Zxy-MLlab/LIBERO-PRO",
+   "revision": "eafdb809426b13153aa1e4c42d6601844217dfec",
+   "licence": "MIT"
+  },
+  "files": {
+   "address": "huggingface.co/datasets/zhouxueyang/LIBERO-Pro",
+   "revision": "c86fc3b8293185a6f373677018ff3e37f8391602",
+   "licence": "CC-BY-4.0"
+  },
+  "suite": "libero_object_object",
+  "perturbation": "object",
+  "instruction_rule": "the training sentence (PP block's instruction)",
+  "bddl_parser": "bddl 1.0.1 (pinned by LIBERO's requirements.txt), github.com/StanfordVL/bddl @ 7fba5f13cc9f3c83dcce9ef4b014903bbcd6e34f"
+ },
+ "base_suite": "libero_object",
+ "environment": "sim-libero-pro",
+ "loader": "libero",
+ "rollout": {
+  "environment_seed": 7,
+  "settle_steps": 10,
+  "stop": "predicate",
+  "max_steps": 280
+ },
+ "seeds": [
+  7
+ ],
+ "start_states": "0-49",
+ "built_by": "scripts/shortcut/kvmask/guide/gen_psg_blocks_extra.py",
+ "tasks": [
+  {
+   "index": 0,
+   "task": "pick_up_the_alphabet_soup_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_alphabet_soup_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_alphabet_soup_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "ccc885a5817f50925669b902de89a891a7cbca193bf4a54e4dde00f6e974ef31",
+   "init_sha256": "9145aac8410721db67e83d4b6413c8db980fd3145b7f61831cbc99b0ff58788b",
+   "instruction": "pick up the alphabet soup and place it in the basket",
+   "instruction_training": "pick up the alphabet soup and place it in the basket",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 1,
+   "task": "pick_up_the_cream_cheese_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_cream_cheese_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_cream_cheese_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "2bdd42a7e444d5d02723901b7e11c2ee1a2964b5a4ba972b495d79fce7a0c4a5",
+   "init_sha256": "0c127f132eb2d4877b01daad923f00df8917c77f0a5a58cb6434cc5e62a553bd",
+   "instruction": "pick up the cream cheese and place it in the basket",
+   "instruction_training": "pick up the cream cheese and place it in the basket",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 2,
+   "task": "pick_up_the_salad_dressing_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_salad_dressing_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_salad_dressing_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "55b68a1a543e665004181bdc379c7990c42abbdd78d670f82fff1c8f86946c48",
+   "init_sha256": "4918ad2d123d007b3aa50a73da7780249c90dd31455f89fad0580551f869488f",
+   "instruction": "pick up the salad dressing and place it in the basket",
+   "instruction_training": "pick up the salad dressing and place it in the basket",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 3,
+   "task": "pick_up_the_bbq_sauce_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_bbq_sauce_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_bbq_sauce_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "0639b15ed7abb04d59f163807688949d86ac976bd581cc77f9b24aebb4c71eb7",
+   "init_sha256": "650b107074818bcd4a3eaf45b90b6fe8f30a9eacf2d1638e85fd538e4d507851",
+   "instruction": "pick up the bbq sauce and place it in the basket",
+   "instruction_training": "pick up the bbq sauce and place it in the basket",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 4,
+   "task": "pick_up_the_ketchup_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_ketchup_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_ketchup_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "a131f09aa2447b3f3caaceedac14fa07e32074e9e4b570e0ac5c905a1f930958",
+   "init_sha256": "62bfe2024756202e43116726f22b22c22b0bc399ac71b22b7498020e0297f1b4",
+   "instruction": "pick up the ketchup and place it in the basket",
+   "instruction_training": "pick up the ketchup and place it in the basket",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 5,
+   "task": "pick_up_the_tomato_sauce_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_tomato_sauce_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_tomato_sauce_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "1be00c60b1519d4af13fe1bad53681b76de0b2e87a783699d1ae378a60b07b67",
+   "init_sha256": "0165da9cd8a2454e4e7c99a5e8f25d51cc7bf3674ad7d9ed4f10c256d0884a30",
+   "instruction": "pick up the tomato sauce and place it in the basket",
+   "instruction_training": "pick up the tomato sauce and place it in the basket",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 6,
+   "task": "pick_up_the_butter_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_butter_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_butter_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "beb0387f33b72d6e6f33d14f26665eeef4267b39f6329b6ecb33b91810173c2f",
+   "init_sha256": "bd672d1d9addf7e113d51ff5d96c84ccad326aef9b38d788e827cb709bde9a28",
+   "instruction": "pick up the butter and place it in the basket",
+   "instruction_training": "pick up the butter and place it in the basket",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 7,
+   "task": "pick_up_the_milk_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_milk_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_milk_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "9e77b95d4488d21dd262622c98f3e2e17c27f2adf6f15f501c2538f8499d0c40",
+   "init_sha256": "e8aaa6c48948a2ba3bf51076e59815c1917160c3bafc64984224b1303d29bf59",
+   "instruction": "pick up the milk and place it in the basket",
+   "instruction_training": "pick up the milk and place it in the basket",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 8,
+   "task": "pick_up_the_chocolate_pudding_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_chocolate_pudding_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_chocolate_pudding_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "ced3aba8233baee3d691a9898ad69eef94b0e9ebc6e166762cda1c815511d5eb",
+   "init_sha256": "510e205e0e3dc19dcea31ba38ab67975a2449712567186c0f668c102e3610c28",
+   "instruction": "pick up the chocolate pudding and place it in the basket",
+   "instruction_training": "pick up the chocolate pudding and place it in the basket",
+   "reach": null,
+   "reach_source": null
+  },
+  {
+   "index": 9,
+   "task": "pick_up_the_orange_juice_and_place_it_in_the_basket",
+   "bddl": "libero_object_object/pick_up_the_orange_juice_and_place_it_in_the_basket.bddl",
+   "init": "libero_object_object/pick_up_the_orange_juice_and_place_it_in_the_basket.pruned_init",
+   "bddl_sha256": "a13e18795ce27b8a8418345750d026ef1b5de7eb86d531eac5e9db8c6f2ab91b",
+   "init_sha256": "76ad7f9a7cce1fbe452fbac265dbb024ca94ca0778d1eb06655058e11f4cc9fa",
+   "instruction": "pick up the orange juice and place it in the basket",
+   "instruction_training": "pick up the orange juice and place it in the basket",
+   "reach": {
+    "rule": "first_close",
+    "target": [
+     "orange_juice_1"
+    ]
+   },
+   "reach_source": "PP block's target, if the axis' bddl keeps that object"
+  }
+ ]
+}

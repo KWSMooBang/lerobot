@@ -1,0 +1,14 @@
+description: LIBERO-PRO axes PSG does not report (gen_psg_blocks_extra.py) - Object (PO), Semantic (PS), Environment (PE) on Spatial / Object / Goal; 10 tasks x start states 0-49 each, seed 7, the PP blocks' step limits, PSG rollout protocol
+defaults:
+  seed: 7
+  video: first:1
+jobs:
+  - {benchmark: psg_block, suite: PO-S, perturbation: psg}
+  - {benchmark: psg_block, suite: PO-O, perturbation: psg}
+  - {benchmark: psg_block, suite: PO-G, perturbation: psg}
+  - {benchmark: psg_block, suite: PS-S, perturbation: psg}
+  - {benchmark: psg_block, suite: PS-O, perturbation: psg}
+  - {benchmark: psg_block, suite: PS-G, perturbation: psg}
+  - {benchmark: psg_block, suite: PE-S, perturbation: psg}
+  - {benchmark: psg_block, suite: PE-O, perturbation: psg}
+  - {benchmark: psg_block, suite: PE-G, perturbation: psg}
