@@ -567,6 +567,17 @@ next 후보: 잡은 뒤 문장 지우기 / 무관 문장 (운반이 문장에 �
 
 **판단**: keep (논문용) — 세 benchmark 모두 "지시문 → (VLM 4–9층) 이미지 토큰 → 이미지 V 12–15층 → action expert", text K/V 직접 경로 없음. 어느 카메라가 싣는지 (LIBERO · CALVIN 손목, VLABench 과제별 측면 / 손목), 지시문이 옮겨 가는 층 (VLABench 4–5, LIBERO · CALVIN 4–9, CALVIN direction 9 · fixture 6–7), 손목이 받는 경로 (직접 / 3인칭 경유), 읽히는 denoising step은 benchmark · 쌍 종류에 따라 다름. 화면 위치 정보는 CALVIN에선 손목 토큰이 3인칭에서 받아 전달, VLABench는 3인칭 직접, LIBERO는 행동에 안 씀. next: 논문 그림 · head 단위 (T109) · 다른 model (T110).
 
+## T111b circuit tracing 49단계 (VLA-paper 요청): "decoupled" prefix pass (VLM 안에서 이미지 ↔ 지시문 단어 양방향 차단, `<bos>` · `\n` sink 는 열림) 는 이미지 행에 지시문을 거의 안 담음 — open-loop 누출 Goal train 0.041 (kv_img 효과의 4.9 %), Object 0.006; 경로는 지시문 → `\n` → 이미지 (공식 pi05_libero, offline, VGI-104 GPU 1, 2027-01-02)
+- VLA-paper 세션 요청 (spec v3 C1/C2 가 V^dec 를 지시문 없는 기준선으로 씀; sink 를 거쳐 지시문이 이미지 행으로 샐 수 있는지). 설계는 scripts/shortcut/circuit/phase49/PROTOCOL.md, 코드 phase49_dec.py + patch_hooks `src_block` (source pass 의 VLM 전층 mask 편집).
+- 쌍: T110 Goal train 30 + T105 Object follow 10. frame: A 자기 rollout 선별 init 0–4, 잡기 전 호출 2개 (400 frame). 한 batch 에 A · B × normal · dec · V⁻ (kow_vg 의 한 방향 차단 img → instr).
+- 점검: 막은 칸 attention 질량 0, 안 막은 행 = 같은 batch 의 plain eager pass (상대 차이 0.0), TC = instr (모든 prompt).
+- open-loop (A cache 의 이미지 행을 바꿔 넣고 T109 점수, 첫 10 step): kv_img 0.844 · 0.753 (Goal · Object), B 의 dec 0.387 · 0.264, A 자신의 dec 0.346 · 0.258 → 누출 0.041 [0.032, 0.051] (kv_img 의 4.9 % [3.8, 6.0]) · 0.006 [−0.003, 0.014]; V⁻ 누출 0.064 (7.6 %) · 0.012 (1.6 %). A 자신의 dec 이미지 K/V 만으로 행동이 B 쪽으로 35 % · 26 % 움직임 (지시문이 이미지 K/V 로 가므로; dec 의 B 성공률만으로는 누출을 못 읽어 self_dec 대조를 넣음).
+- 이미지 행 K/V 에 남은 A−B 차이 (정상 대비, 전층): dec 0.22 · 0.11, V⁻ 0.25 · 0.11.
+- sink: `<bos>` 는 이미지 행 attention 0.17–0.77 을 받지만 value 가 이미지의 0.03–0.22 배, 지시문 읽기 0.004–0.07; `\n` 은 지시문을 0.04–0.27 읽고 value 0.5–1.0 배, 이미지 행이 읽는 비중 0.002–0.10.
+- 결과: /outputs/VLA-MI/circuit_tracing/phase49_dec/README.md. closed-loop (kv_img_dec · self_dec · V⁻ 쌍, 40쌍 × 10 ep) 은 auto mode 가 막아 사용자 결정 대기, VLA-paper 는 급하지 않다고 함.
+
+**판단**: keep (VLA-paper 전달) — dec pass 는 이미지 행에서 거의 지시문 없음 (Goal 에서 행동 효과의 ~5 %, Object ~1 % 만 샘), 새는 길은 `\n`. 다만 V^dec 는 "A 의 행동" 기준선은 아님 (A 자신의 dec 만으로 35 % 이동).
+
 ## T111 RoboLab baseline: pi05_droid_jointpos 57 task × 5 episode — 성공 67/285 (23.5 %), ≥3/5 task 12개, 같은 scene 두 task 모두 ≥3/5 인 instruction-pair 후보 8쌍 (NVIDIA RoboLab · Isaac Sim, openpi JAX 서버, VGI-104 GPU 7 · 1, 2026-12-23 · 2027-01-02)
 - 사람 지시: "RoboLab smoke 및 실험 7번 gpu에서 돌리자" (12-23, "RoboLab 실험 너무 느리다 일단 중지" 로 42 task 에서 멈춤) → "우리 예전에 RoboLab에서 해보던 것도 있지 않았나?" · "엉 1번 gpu에서 돌려보자" (01-02, 남은 15 task). 목적: DROID checkpoint 에서 instruction-pair activation patching 을 할 같은 scene 두 task 고르기.
 - 설정: RoboLab benchmark 57 task, default instruction, task 당 5 episode (env 5개 병렬, 한 번), openpi `pi05_droid_jointpos` JAX 서버 (`XLA_PYTHON_CLIENT_MEM_FRACTION=0.35`), wrapper `/data0/woosung/envs/robolab/run_pi05_eval.sh` (flock, nvhide shim). 성공 = task 의 success termination (RoboLab `score` 부분 점수는 도중 달성도 반영되는 것으로 보여 참고만: GrabAFruit 0/5 인데 score 1.00).

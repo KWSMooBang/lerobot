@@ -65,3 +65,5 @@ keeps ≥ 40 GB free. Order: kv_img_dec, self_dec, then kv_img_vm, self_vm (cond
   batch size), not used. tc = instr for every prompt (no whitespace-only instruction tokens).
 - 01-02 15:40 closed-loop launch needs this session's user approval (auto mode refused a detached GPU run started on
   the peer's request). Not started.
+- 01-02 16:00 VLA-paper: the offline leak is enough for its spec C1/C2 decision; closed-loop not urgent (GPU 1 may
+  also host the masking session's offline checks). Closed-loop stays on hold until this session's user decides.
