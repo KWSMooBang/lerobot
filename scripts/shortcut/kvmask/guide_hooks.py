@@ -65,7 +65,8 @@ import torch
 from ko_hooks import REGIONS, region_masks
 
 N_LAYERS = 18
-EXTRA_REGIONS = ("all", "name", "bos", "content", "target", "textnb", "textnotgt", "rel")
+EXTRA_REGIONS = ("all", "name", "bos", "content", "target", "textnb", "textnotgt", "rel", "sink", "tc")
+# "sink": <bos> + the last text token ("\n"); "tc": every other text token (spec v3 IDX_SINK / IDX_TC)
 # "target": the tokens of the instruction's FIRST noun phrase (the manipulated object: "alphabet soup", "black bowl")
 # "content": the instruction tokens minus pure function words (dual-view spec 2.2; spatial words / verbs stay in)
 FUNCTION_WORDS = {"the", "a", "an", "and", "it", "of", "to"}
@@ -333,6 +334,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # c = clip((s − s_lo) / (s_hi − s_lo)); the expert's logits on the "cols" regions get −λ · c in every layer
     # (use with keep_only cam1 + cam2 + textnb: <bos> always blocked, c → 1 ≈ wrist only)
     ground = spec.get("ground_route")
+    # "cache_edit": callable(cache, st, run_prefix, stats) -> cache (with keep_only; Python callers only, e.g. the
+    # spec v3 offline check): the keep-only pass reads the returned cache (built once per sample_actions call)
+    cache_edit = spec.get("cache_edit")
+    assert cache_edit is None or keep_only is not None, "cache_edit needs keep_only"
     dims = int(spec.get("dims", 6))
     st: dict[str, Any] = {"k": 0, "mode": None, "off": False, "ebias_flux": {}, "zops": {}, "ezops": {}}
     _ZERO_STATE["st"] = st
@@ -692,6 +697,10 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         first = txt.float().argmax(-1)
         st["reg"]["bos"] = torch.zeros_like(txt).scatter_(1, first[:, None], True) & txt.any(-1, keepdim=True)
         st["reg"]["textnb"] = txt & ~st["reg"]["bos"]  # every text column but <bos>
+        last = txt.shape[1] - 1 - txt.flip(-1).float().argmax(-1)  # last text column (the closing newline)
+        st["reg"]["sink"] = (st["reg"]["bos"] | torch.zeros_like(txt).scatter_(1, last[:, None], True)) & txt.any(
+            -1, keepdim=True)
+        st["reg"]["tc"] = txt & ~st["reg"]["sink"]
         st["reg"]["name"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1]).to(pad.device) & pad.bool()
         st["reg"]["target"] = name_mask(tk, tokens.cpu(), masks.cpu(), pad.shape[1], first_only=True).to(
             pad.device) & pad.bool()
@@ -1030,6 +1039,11 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                     stats["vproj_builds"] += 1
                     st["alt"][vkey] = out
                 base_cache = st["alt"][vkey]
+            if cache_edit is not None and base_cache is not None:  # offline only: a Python callable
+                ckey = f"ce{int(vg_on)}"
+                if ckey not in st["alt"]:
+                    st["alt"][ckey] = cache_edit(base_cache, st, run_prefix, stats)
+                base_cache = st["alt"][ckey]
             if st.get("chunk_neg"):  # chunk_guide's negative sample: region cells read the edited pass
                 if "cgneg" not in st["alt"]:
                     cg = chunk_guide
