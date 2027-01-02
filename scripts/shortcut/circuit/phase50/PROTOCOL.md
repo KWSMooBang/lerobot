@@ -121,3 +121,70 @@ Written 2027-01-02 17:35, while the frames were being collected and before any o
   bootstrap (`--minq 1`), because frz equals the live condition there by construction (r 1.00). The live add_L* /
   ko_img values in that table come from the main run on the same frames.
 - Results: `/outputs/VLA-MI/circuit_tracing/phase50_cam1win/README.md`.
+
+# Stage 1: closed-loop rollouts on the key cam1 windows
+
+Written 2027-01-02 ~20:55, before any stage 1 episode.
+
+## 1. Request and approval
+
+- Request: VLA-paper session, after stage 0. It relays its user's instruction "일단 rollout 1번 gpu에서 돌리자고 해".
+- Approval in this session: the user chose "start 0–24, 4조건 (Recommended)" and "offline 분석은 rollout 끝난 뒤에
+  (Recommended)" (AskUserQuestion).
+- Why: stage 0 measured only offline displacement (r). The paper's text-KV layer claims rest on closed-loop success
+  counts, so the key cam1 windows need them too.
+
+## 2. Conditions (priority order; two runners on GPU 1, ① + ② first, then ③ + ④)
+
+The expert reads cam2 at every layer and no text, as in stage 0 (VLA-eval guide_hooks keep_only via SC_GUIDE). cam1
+is read at:
+
+| id | cam1 layers | question |
+|---|---|---|
+| ① `c1_L12-13` | 12, 13 | the one window tilted toward help (stage 0) |
+| ② `c2_minus12-13` | every layer except 12, 13 | ko_img without that window |
+| ③ `c3_L14` | 14 | the pre-grasp carrier |
+| ④ `c4_L12-14` | 12, 13, 14 | both carriers |
+
+## 3. Episodes
+
+- Same 12 tasks and help / hurt split as stage 0. Same runner: VLA-eval `bench/core/runner.py`, `psg_block` /
+  `psg_block_cf`, seed 7, 5 actions per query, 6 clients, server batch 6, no obs dump.
+- Start states 0–24: 300 episodes per condition, 1,200 in all.
+- Baselines: the formal runs on the same (block, task, start). The stage 0 check matched all 120 units.
+  - ko_wall: psg-ko_wall, psgcf-ko_wall.
+  - ko_img: psg-ko_img, psg2-ko_img, psgcf-ko_img.
+
+## 4. Outputs and comparisons (fixed now)
+
+- Per condition, per task and per help / hurt group:
+  - success;
+  - reach, computed with VLA-eval `kvmask/guide/reach.py` `reached()` (PSG reach-2: first close / first contact on the
+    target), imported read-only;
+  - for CF blocks, also `training_condition_met`.
+- Paired exact McNemar (gain / loss on the same episodes), per group and per task, against ko_wall and against ko_img.
+  Also the position between the two: (cond − ko_wall) / (ko_img − ko_wall) per group, from the success counts.
+- Reading (descriptive, no correction for multiple comparisons):
+  - the request's question is whether a window keeps the help tasks' ko_img gain while not bringing back the hurt
+    tasks' ko_img loss;
+  - ① vs ② test the L12–13 asymmetry seen offline (help 0.35 vs hurt 0.18 pooled).
+
+## 5. Resources
+
+- GPU 1 only, two runners at a time (~13–15 GB each), ≥ 40 GB kept free. TMPDIR=/data3/woosung/tmp.
+- Estimate from the stage 0 frame runs (60 episodes in ~14 min per runner, two in parallel): ~70 min per condition,
+  ~2.5 h for the four. Each condition is its own harness-tracked job (2-h limit). The runner resumes a run-id if one is
+  stopped.
+- After the rollouts: the offline head-level and difference-SVD analysis on the stage 0 frames (user: after).
+
+## 6. Log
+- 21:13 ① c1_L12-13 and ② c2_minus12-13 started (stage1_run.py, two runners on GPU 1, ~11 GB each, GPU 1 29.8 GB
+  used). The runner's dry run estimates 25 min per condition. The stage 0 frame runs suggest ~70.
+- 22:07 ① and ② done (300 episodes each, 54 min; every runner unit 25 episodes). guide logs: spec as written;
+  keep_only_steps = 10 × prefix_calls (① 50,040 / 5,004; ② 49,560 / 4,956). 22:08 ③ c3_L14 and ④ c4_L12-14
+  started.
+- 23:34 ④ done (1.4 h), 23:36 ③ done (1.5 h). Guide logs as written (③ 52,070 / 5,207; ④ 50,070 / 5,007). All four
+  conditions × 300 episodes, every episode paired with both formal baselines.
+- Auxiliary, added after the summary was seen: `stage1_boot.py`, episode bootstrap of the position per group and of
+  its help − hurt gap (unit = (block, task, start), same draws for every condition, seed 112). Descriptive.
+- Results: README "Stage 1".
