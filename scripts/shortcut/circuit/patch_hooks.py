@@ -88,6 +88,13 @@ T109 option (per-head expert reading, phase47 closed-loop):
   with the other prefix keys / values; heads [] with "patched" = no patch at L, all 8 heads = kv at L as given.
   Image-region kv entries (or equal token counts) only; not with kv_steps.
 
+T111b option (VLA-paper "decoupled" prefix check, phase49):
+- "src_block": [{"rows": R, "cols": C}, ...] — the *source* pass runs with those (row token → column token) reads
+  blocked in every VLM layer (additive mask, as kvmask/guide_hooks' prefix edits); regions over the source prompt:
+  img · cam1 · cam2 · cam3 · tc (text tokens except <bos> and the final "\n", pi0 prompt format) · instr (the
+  instruction tokens, ko_hooks' rule) · sink (<bos> + final "\n") · text. KV^dec = [{"rows": "img", "cols": "tc"},
+  {"rows": "tc", "cols": "img"}]; kow_vg's V⁻ pass = [{"rows": "img", "cols": "instr"}]. One source_map source only.
+
 SC_PATCH='<json>' (or a path):
     {"swap": [[" stove", " plate"]],
      "resid": [{"layer": 8, "region": "img"}],
@@ -174,6 +181,38 @@ def _instr_mask(tk: Any, tokens: Any, masks: Any) -> Any:
     return out
 
 
+BLOCK_REGIONS = ("img", "cam1", "cam2", "cam3", "tc", "instr", "sink", "text")
+
+
+def block_regions(tk: Any, tokens: Any, masks: Any, pad: Any) -> dict[str, Any]:
+    """(B, Lp) bool regions of a pi0-format prefix ("<bos>{instruction}\n", images first) for src_block: image
+    groups, text, sink (<bos> + the final "\n" token), tc (text minus the sinks) and instr (ko_hooks' rule)."""
+    nl = tk.encode("\n", add_special_tokens=False)
+    assert len(nl) == 1, nl
+    b, lt = tokens.shape
+    off = pad.shape[1] - lt
+    g = _groups(pad, off)
+    sink = torch.zeros_like(g["text"])
+    for i in range(b):
+        n = int(masks[i].sum())
+        assert int(tokens[i, n - 1]) == nl[0], f"prompt {i} does not end with a newline token (pi0 format only)"
+        assert bool(masks[i, :n].all()), "text padding is not right-aligned"
+        sink[i, off] = True
+        sink[i, off + n - 1] = True
+    ins = torch.zeros_like(sink)
+    ins[:, off:] = _instr_mask(tk, tokens.cpu(), masks.cpu()).to(pad.device) & masks.bool()
+    return {**g, "sink": sink, "tc": g["text"] & ~sink, "instr": ins}
+
+
+def block_mask(regs: dict[str, Any], entries: list[dict[str, Any]]) -> Any:
+    """(B, Lp, Lp) bool: the (row, column) reads the src_block entries remove."""
+    any_ = next(iter(regs.values()))
+    blk = torch.zeros(any_.shape[0], any_.shape[1], any_.shape[1], dtype=torch.bool, device=any_.device)
+    for e in entries:
+        blk |= regs[e["rows"]][:, :, None] & regs[e["cols"]][:, None, :]
+    return blk
+
+
 def n_src_ok(spec: dict[str, Any]) -> bool:
     """Every source_map value is one source (a string or a one-element list)."""
     return all(isinstance(v, str) or len(v) == 1 for v in spec.get("source_map", {}).values())
@@ -225,6 +264,10 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         assert e.get("read", "patched") in ("patched", "clean") and all(0 <= h < n_eh for h in e["heads"]), e
     assert len({e["layer"] for e in expert_heads}) == len(expert_heads), "one expert_heads entry per layer"
     assert not expert_heads or kv_steps is None, "expert_heads with kv_steps is not supported"
+    src_block = [dict(e) for e in spec.get("src_block", [])]  # T111b: reads blocked in the source pass
+    for e in src_block:
+        assert e["rows"] in BLOCK_REGIONS and e["cols"] in BLOCK_REGIONS, e
+    assert not src_block or (src_map and n_src_ok(spec) and not edges), "src_block: one source_map source, no edges"
     src_img_cams = list(spec.get("src_images", []))  # T105 visual route
     assert all(c in ("cam1", "cam2", "cam3") for c in src_img_cams), src_img_cams
     assert not src_img_cams or (spec.get("source_map") and n_src_ok(spec)), "src_images: one source_map source"
@@ -318,6 +361,14 @@ def attach_patch(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
             st["src_embs"] = se
             m4 = model._prepare_attention_masks_4d(
                 make_att_2d_masks(spad, satt), dtype=se.dtype if model.use_typed_attention_masks else None)
+            if src_block:  # T111b: the source pass with (rows → cols) reads removed in every VLM layer
+                from lerobot.policies.common.vla_utils import OPENPI_ATTENTION_MASK_VALUE
+
+                blk = block_mask(block_regions(tk, src_tokens, src_masks, spad), src_block)
+                neg = torch.as_tensor(OPENPI_ATTENTION_MASK_VALUE, dtype=m4.dtype, device=m4.device)
+                m4 = torch.where(blk[:, None], neg, m4)
+                stats["src_block"]["calls"] += 1
+                stats["src_block"]["cells"] += float(blk.sum())
             st["src_kw"] = {"attention_mask": m4, "position_ids": torch.cumsum(spad, dim=1) - 1}
             eq = n_src == 1 and bool((src_masks == masks).all())  # T087: same token count → positions line up
             st["equal_len"] = eq
