@@ -338,6 +338,12 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
     # spec v3 offline check): the keep-only pass reads the returned cache (built once per sample_actions call)
     cache_edit = spec.get("cache_edit")
     assert cache_edit is None or keep_only is not None, "cache_edit needs keep_only"
+    # "dec_vedit": {"prefix": [...], "layers": [8..17], "edits": [{"region": "cam2", "gamma": .75},
+    # {"region": "cam1", "a": 1.5, "b": -1.15}]} (with keep_only; spec v3 C1b): the keep-only pass reads values
+    # V⁺ + γ (V⁺ − V^dec) or a V⁺ + b V^dec on those regions / layers (V^dec = the prefix-edited pass, e.g. img <-> tc
+    # blocked both ways), keys K⁺; same arithmetic as spec_check.py's C1b cache_edit
+    dec_vedit = spec.get("dec_vedit")
+    assert dec_vedit is None or keep_only is not None, "dec_vedit needs keep_only"
     dims = int(spec.get("dims", 6))
     st: dict[str, Any] = {"k": 0, "mode": None, "off": False, "ebias_flux": {}, "zops": {}, "ezops": {}}
     _ZERO_STATE["st"] = st
@@ -803,6 +809,7 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
         rg = st["reg"]
         parts = {"cam1": rg["cam1"], "cam2": rg["cam2"], "instr": rg["instr"], "bos": rg["bos"], "state": rg["state"],
                  "othertext": rg["text"] & ~rg["instr"] & ~rg["bos"] & ~rg["state"]}  # disjoint prefix regions
+        parts.update({"sink": rg["sink"], "tc": rg["tc"]})  # overlapping: <bos> + last text token / the rest
         for r, mk in parts.items():
             stats[f"attn_{r}_L{L}"] += float((mass * mk.float()).sum(-1).mean())
         if L == 0:
@@ -1039,6 +1046,26 @@ def attach_guide(policy: Any, spec: dict[str, Any]) -> dict[str, Any]:
                     stats["vproj_builds"] += 1
                     st["alt"][vkey] = out
                 base_cache = st["alt"][vkey]
+            if dec_vedit is not None and base_cache is not None:
+                dkey = f"dve{int(vg_on)}"
+                if dkey not in st["alt"]:
+                    import copy
+
+                    dec = alt_cache(-5, {"prefix": dec_vedit["prefix"]})
+                    out = copy.deepcopy(base_cache)
+                    for L in dec_vedit.get("layers", list(range(8, 18))):
+                        lay = out.layers[L]
+                        vp, vd = lay.values.float(), dec.layers[L].values.float()
+                        v = vp.clone()
+                        for e in dec_vedit["edits"]:
+                            c = st["reg"][e["region"]][:, None, :, None]
+                            nv = vp + float(e["gamma"]) * (vp - vd) if "gamma" in e else \
+                                float(e["a"]) * vp + float(e["b"]) * vd
+                            v = torch.where(c, nv, v)
+                        lay.values = v.to(lay.values.dtype)
+                    stats["dec_vedit_builds"] += 1
+                    st["alt"][dkey] = out
+                base_cache = st["alt"][dkey]
             if cache_edit is not None and base_cache is not None:  # offline only: a Python callable
                 ckey = f"ce{int(vg_on)}"
                 if ckey not in st["alt"]:
